@@ -204,8 +204,235 @@ jobs:
           cd ..
           zip -qr "$RUNNER_TEMP/rusthaul-convoy-patched.zip" "$(basename "$PROJECT_ROOT")"
 
+      - name: Apply corrected driving and squad behavior
+        id: driving
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const read = p => fs.readFileSync(p, 'utf8');
+          const write = (p, value) => fs.writeFileSync(p, value);
+          const simPath = 'web/src/core/simulation.js';
+          const source = read(simPath);
+          const alreadyPatched = source.includes('export function getDriveControls(')
+            && source.includes('export function applyVehicleTraction(')
+            && source.includes('export function escortFormationTarget(')
+            && read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')");
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + '\\n');
+
+          fs.mkdirSync('tests', { recursive: true });
+          write('tests/driving-controls.test.mjs', [
+            "import test from 'node:test';",
+            "import assert from 'node:assert/strict';",
+            "import { getDriveControls, applyVehicleTraction, escortFormationTarget } from '../web/src/core/simulation.js';",
+            '',
+            "test('the mobile gas button produces forward throttle without joystick movement', () => {",
+            "  assert.deepEqual(getDriveControls({ throttle: true }), { throttle: 1, steering: 0, handbrake: false });",
+            '});',
+            '',
+            "test('the joystick steers and supports forward and reverse independently of the gas button', () => {",
+            "  assert.deepEqual(getDriveControls({ moveX: 0.7, moveY: -0.8 }), { throttle: 0.8, steering: 0.7, handbrake: false });",
+            "  assert.deepEqual(getDriveControls({ moveY: 0.75 }), { throttle: -0.75, steering: 0, handbrake: false });",
+            '});',
+            '',
+            "test('handbrake is explicit and separate from normal traction', () => {",
+            "  assert.equal(getDriveControls({ drift: true }).handbrake, true);",
+            '});',
+            '',
+            "test('normal tyre grip removes sideways slide quickly', () => {",
+            '  const result = applyVehicleTraction(0, 100, 0, 1, false);',
+            '  assert.ok(Math.abs(result.vy) < 2);',
+            '});',
+            '',
+            "test('handbrake preserves controlled lateral slide instead of permanent uncontrolled drift', () => {",
+            '  const result = applyVehicleTraction(0, 100, 0, 1, true);',
+            '  assert.ok(result.vy > 50 && result.vy < 80);',
+            '});',
+            '',
+            "test('escort companions take flank positions instead of sitting directly behind the lead vehicle', () => {",
+            '  const slot = escortFormationTarget({ x: 100, y: 100, angle: 0 }, 1);',
+            '  assert.ok(Math.abs(slot.y - 100) > Math.abs(slot.x - 100));',
+            '  assert.notEqual(slot.y, 100);',
+            '});'
+          ].join('\\n') + '\\n');
+
+          if (!alreadyPatched) {
+            let red = false;
+            try {
+              cp.execFileSync(process.execPath, ['--test', 'tests/driving-controls.test.mjs'], { stdio: 'pipe' });
+            } catch (error) {
+              red = true;
+              console.log('Expected RED reproduction confirmed for throttle, traction and convoy formation.');
+              console.log(String(error.stdout || '').slice(-1400));
+            }
+            if (!red) throw new Error('Driving regression tests unexpectedly passed before implementation.');
+          } else {
+            console.log('Driving fixes already present; running regression suite in GREEN mode.');
+          }
+
+          const start = source.indexOf('  updatePlayer(dt, input) {');
+          const end = source.indexOf('\\n  updateAllies(dt) {', start);
+          if (start < 0 || end < 0) throw new Error('Could not locate updatePlayer method boundaries.');
+          const updatedPlayer = [
+            '  updatePlayer(dt, input) {',
+            '    const state = this.state;',
+            '    const unit = this.activeUnit();',
+            '    if (!unit) return;',
+            '    const controls = getDriveControls(input);',
+            '    const { throttle, steering, handbrake } = controls;',
+            '    const speedBeforeTurn = Math.hypot(unit.vx, unit.vy);',
+            '    const chargingVolley = Boolean(input.volleyHeld || state.volleyCharge > 0);',
+            '    const chargeDriveFactor = chargingVolley ? 0.78 : 1;',
+            '    const ropeLoad = state.rope ? (state.rope.target?.mass ?? 1) * 0.11 : 0;',
+            '    const fuelFactor = state.fuel <= 0 ? 0.35 : 1;',
+            '    const maxSpeed = unit.speed * (1 - ropeLoad) * fuelFactor * (chargingVolley ? 0.82 : 1);',
+            '    if (Math.abs(steering) > 0.025) {',
+            '      const speedFactor = 0.25 + clamp(speedBeforeTurn / Math.max(1, maxSpeed), 0, 1) * 0.75;',
+            '      const direction = throttle < -0.08 ? -1 : 1;',
+            '      unit.angle += steering * unit.turn * speedFactor * direction * dt;',
+            '    }',
+            '    const headingX = Math.cos(unit.angle);',
+            '    const headingY = Math.sin(unit.angle);',
+            '    const traction = applyVehicleTraction(unit.vx, unit.vy, unit.angle, dt, handbrake);',
+            '    let forwardSpeed = traction.vx * headingX + traction.vy * headingY;',
+            '    let lateralSpeed = -traction.vx * headingY + traction.vy * headingX;',
+            '    const boost = Boolean(input.boost) && throttle > 0 && state.fuel > 0.25;',
+            '    if (throttle > 0.025) {',
+            '      forwardSpeed += unit.acceleration * throttle * fuelFactor * (boost ? 1.42 : 1) * chargeDriveFactor * dt;',
+            '      if (boost && speedBeforeTurn > 25) state.fuel = Math.max(0, state.fuel - 0.82 * dt);',
+            '      else if (speedBeforeTurn > 25 && state.fuel > 0) state.fuel = Math.max(0, state.fuel - 0.10 * dt);',
+            '    } else if (throttle < -0.025) {',
+            '      if (forwardSpeed > 16) forwardSpeed = Math.max(0, forwardSpeed - unit.acceleration * 1.65 * Math.abs(throttle) * dt);',
+            '      else forwardSpeed += unit.acceleration * 0.62 * throttle * fuelFactor * dt;',
+            '    }',
+            '    const drag = driveDrag(dt, handbrake);',
+            '    forwardSpeed *= drag;',
+            '    lateralSpeed *= drag;',
+            '    forwardSpeed = clamp(forwardSpeed, -unit.speed * 0.42, maxSpeed);',
+            '    unit.vx = headingX * forwardSpeed - headingY * lateralSpeed;',
+            '    unit.vy = headingY * forwardSpeed + headingX * lateralSpeed;',
+            '    unit.boostFx = boost ? 1 : 0;',
+            '    unit.drift = handbrake ? Math.min(1, unit.drift + dt * 3) : Math.max(0, unit.drift - dt * 2.8);',
+            '    unit.x += unit.vx * dt;',
+            '    unit.y += unit.vy * dt;',
+            '    unit.flash = Math.max(0, unit.flash - dt);',
+            '    unit.collisionGrace = Math.max(0, unit.collisionGrace - dt);',
+            '    this.collideUnit(unit, dt);',
+            '    if (state.rope) this.updateRope(dt);',
+            '    if (input.volleyHeld && state.volleyCooldown <= 0) state.volleyCharge = Math.min(2.1, state.volleyCharge + dt);',
+            '    if (!input.volleyHeld && state.volleyCharge > 0) this.releaseVolley();',
+            "    if (state.fuel <= 0 && !state.lowFuelWarned) {",
+            '      state.lowFuelWarned = true;',
+            "      this.say('БАК ПУСТ. АВАРИЙНЫЙ ХОД 35% — ИЩИ КАНИСТРЫ.', 'warning');",
+            '    }',
+            '  }',
+            ''
+          ].join('\\n');
+          if (!alreadyPatched) write(simPath, source.slice(0, start) + updatedPlayer + source.slice(end + 1));
+
+          let simSource = read(simPath);
+          if (!simSource.includes('export function getDriveControls(')) {
+            simSource += [
+              '',
+              'export function getDriveControls(input = {}) {',
+              '  const steering = clamp(Number(input.moveX) || 0, -1, 1);',
+              '  const stickThrottle = clamp(-(Number(input.moveY) || 0), -1, 1);',
+              '  const throttle = Math.abs(stickThrottle) > 0.12 ? stickThrottle : input.throttle ? 1 : 0;',
+              '  return { throttle, steering, handbrake: Boolean(input.drift) };',
+              '}',
+              '',
+              'export function applyVehicleTraction(vx, vy, angle, dt, drifting = false) {',
+              '  const c = Math.cos(angle);',
+              '  const s = Math.sin(angle);',
+              '  const forward = vx * c + vy * s;',
+              '  const lateral = -vx * s + vy * c;',
+              '  const grip = Math.pow(drifting ? 0.72 : 0.012, Math.max(0, dt));',
+              '  const side = lateral * grip;',
+              '  return { vx: forward * c - side * s, vy: forward * s + side * c };',
+              '}',
+              '',
+              'export function escortFormationTarget(lead, index = 1) {',
+              '  const slot = Math.max(0, index - 1);',
+              '  const side = slot % 2 === 0 ? -1 : 1;',
+              '  const rank = Math.floor(slot / 2);',
+              '  const c = Math.cos(lead.angle);',
+              '  const s = Math.sin(lead.angle);',
+              '  const flank = 92 + rank * 38;',
+              '  const rear = 35 + rank * 54;',
+              '  return { x: lead.x - c * rear + s * side * flank, y: lead.y - s * rear - c * side * flank };',
+              '}',
+              ''
+            ].join('\\n');
+            write(simPath, simSource);
+          }
+
+          const oldFormation = [
+            '      let targetX = lead.x + Math.cos(lead.angle + Math.PI + (index % 2 ? 0.65 : -0.65)) * (90 + index * 34);',
+            '      let targetY = lead.y + Math.sin(lead.angle + Math.PI + (index % 2 ? 0.65 : -0.65)) * (90 + index * 34);'
+          ].join('\\n');
+          const newFormation = [
+            '      const escortSlot = escortFormationTarget(lead, index);',
+            '      let targetX = escortSlot.x;',
+            '      let targetY = escortSlot.y;',
+            "      if (state.doctrine === 'escort') {",
+            '        const threat = this.nearestEnemy(lead, 620);',
+            '        if (threat) {',
+            '          const side = index % 2 ? 1 : -1;',
+            '          const angle = Math.atan2(threat.y - lead.y, threat.x - lead.x);',
+            '          targetX = threat.x - Math.cos(angle) * 110 - Math.sin(angle) * side * 72;',
+            '          targetY = threat.y - Math.sin(angle) * 110 + Math.cos(angle) * side * 72;',
+            '        }',
+            '      }'
+          ].join('\\n');
+          if (!simSource.includes('const escortSlot = escortFormationTarget(lead, index);')) {
+            if (!simSource.includes(oldFormation)) throw new Error('Escort formation patch anchor not found.');
+            simSource = simSource.replace(oldFormation, newFormation);
+            write(simPath, simSource);
+          }
+
+          const mainPath = 'web/src/main.js';
+          let main = read(mainPath);
+          main = main.replace(
+            'const input = { moveX: 0, moveY: 0, boost: false, drift: false, volleyHeld: false };',
+            'const input = { moveX: 0, moveY: 0, throttle: false, boost: false, drift: false, volleyHeld: false };'
+          );
+          main = main.replace('  input.boost = false;\n  input.drift = false;', '  input.throttle = false;\n  input.boost = false;\n  input.drift = false;');
+          main = main.replace("bindHold('boostBtn', 'boost');", "bindHold('boostBtn', 'throttle');");
+          if (!main.includes("bindHold('boostBtn', 'throttle')")) throw new Error('Gas button binding patch failed.');
+          if (!main.includes('const controls = getDriveControls(input);')) {
+            throw new Error('Drive control implementation was not applied.');
+          }
+          write(mainPath, main);
+
+          const indexPath = 'web/index.html';
+          let html = read(indexPath);
+          html = html.replace(
+            '<article><b>01 · КУРС И РЕВЕРС</b><p>Джойстик или WASD задают направление. Если целишься назад на малой скорости — машина сдаёт задним ходом. SHIFT — форсаж только в движении, SPACE — управляемый занос.</p></article>',
+            '<article><b>01 · РУЛЬ, ГАЗ И РЕВЕРС</b><p>Джойстик влево/вправо — поворот, вверх/вниз — вперёд/назад. Кнопка ГАЗ сама разгоняет машину вперёд, её можно удерживать одновременно с поворотом. SPACE — ручник и контролируемый занос; SHIFT — дополнительный форсаж на клавиатуре.</p></article>'
+          );
+          html = html.replace('<button class="action-btn" id="boostBtn"><span>ϟ</span><small>ГАЗ</small></button>', '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button>');
+          write(indexPath, html);
+
+          const cssPath = 'web/src/ui.css';
+          let css = read(cssPath);
+          css = css.replace(
+            '.action-btn { width: 59px;',
+            '.action-btn { touch-action: none; user-select: none; -webkit-user-select: none; width: 59px;'
+          );
+          write(cssPath, css);
+          console.log('Applied: real gas pedal, reverse, steering traction, handbrake and flanking escort AI.');
+          NODE
+
+          npm test
+          npm run check
+
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && steps.patch.outputs.already_patched != 'true'
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
