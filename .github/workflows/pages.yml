@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -54,6 +54,62 @@ jobs:
           fi
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Project root: $PROJECT_DIR"
+
+      - name: Publish unpacked source to audit branch
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const root = path.resolve('${{ steps.extract.outputs.project_dir }}');
+            const files = [];
+            function walk(dir, prefix = '') {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (entry.name === 'node_modules' || entry.name === '.git') continue;
+                const full = path.join(dir, entry.name);
+                const rel = prefix ? prefix + '/' + entry.name : entry.name;
+                if (entry.isDirectory()) walk(full, rel);
+                else if (entry.isFile()) files.push({ full, path: rel });
+              }
+            }
+            walk(root);
+            const tree = [];
+            for (const file of files) {
+              const blob = await github.rest.git.createBlob({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                content: fs.readFileSync(file.full).toString('base64'),
+                encoding: 'base64'
+              });
+              tree.push({ path: file.path, mode: '100644', type: 'blob', sha: blob.data.sha });
+            }
+            const createdTree = await github.rest.git.createTree({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tree
+            });
+            const commit = await github.rest.git.createCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              message: 'chore: publish extracted game source for repair',
+              tree: createdTree.data.sha,
+              parents: [context.sha]
+            });
+            const branch = 'game-source-audit';
+            try {
+              await github.rest.git.getRef({ owner: context.repo.owner, repo: context.repo.repo, ref: 'heads/' + branch });
+              await github.rest.git.updateRef({
+                owner: context.repo.owner, repo: context.repo.repo,
+                ref: 'heads/' + branch, sha: commit.data.sha, force: true
+              });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.git.createRef({
+                owner: context.repo.owner, repo: context.repo.repo,
+                ref: 'refs/heads/' + branch, sha: commit.data.sha
+              });
+            }
+            core.info('Published ' + files.length + ' source files to ' + branch + ' at ' + commit.data.sha);
 
       - name: Diagnose game source files
         shell: bash
