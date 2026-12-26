@@ -465,19 +465,106 @@ jobs:
             write(simPath, simSource);
           }
 
+          const volleyStart = simSource.indexOf('  releaseVolley() {');
+          const volleyEnd = simSource.indexOf(String.fromCharCode(10) + '  updateEnemies(dt) {', volleyStart);
+          if (volleyStart < 0 || volleyEnd < 0) throw new Error('Could not locate releaseVolley() boundaries.');
+          let volleyBlock = simSource.slice(volleyStart, volleyEnd);
+          if (!volleyBlock.includes('if (fired === 0)')) {
+            volleyBlock = volleyBlock.replace(
+              '    const units = aliveUnits(state);',
+              '    const units = aliveUnits(state);' + String.fromCharCode(10) + '    let fired = 0;'
+            );
+            volleyBlock = volleyBlock.replace(
+              "      this.fireProjectile(unit.x, unit.y, targetX, targetY, 'friendly', unit.damage * (1.2 + charge * 1.35), unit.id, target.id);",
+              "      this.fireProjectile(unit.x, unit.y, targetX, targetY, 'friendly', unit.damage * (1.2 + charge * 1.35), unit.id, target.id);" + String.fromCharCode(10) + '      fired += 1;'
+            );
+            volleyBlock = volleyBlock.replace(
+              '    state.volleyCharge = 0;' + String.fromCharCode(10) + '    state.volleyCooldown = 7;',
+              "    if (fired === 0) {" + String.fromCharCode(10)
+                + '      state.volleyCharge = 0;' + String.fromCharCode(10)
+                + "      state.volleyFeedback = 'НЕТ ЦЕЛЕЙ ДЛЯ ЗАЛПА. ПОДВЕДИ КОНВОЙ К ПРОТИВНИКУ.';" + String.fromCharCode(10)
+                + "      this.say(state.volleyFeedback, 'warning');" + String.fromCharCode(10)
+                + '      return false;' + String.fromCharCode(10)
+                + '    }' + String.fromCharCode(10)
+                + '    state.volleyCharge = 0;' + String.fromCharCode(10)
+                + '    state.volleyCooldown = 7;'
+            );
+            if (!volleyBlock.includes('if (fired === 0)')) throw new Error('No-target volley protection failed to apply.');
+            simSource = simSource.slice(0, volleyStart) + volleyBlock + simSource.slice(volleyEnd);
+            write(simPath, simSource);
+          }
+
           const mainPath = 'web/src/main.js';
           let main = read(mainPath);
           main = main.replace(
             'const input = { moveX: 0, moveY: 0, boost: false, drift: false, volleyHeld: false };',
             'const input = { moveX: 0, moveY: 0, throttle: false, boost: false, drift: false, volleyHeld: false };'
           );
-          main = main.replace('  input.boost = false;\n  input.drift = false;', '  input.throttle = false;\n  input.boost = false;\n  input.drift = false;');
+          const resetStart = main.indexOf('function resetInput() {');
+          const resetEnd = main.indexOf(String.fromCharCode(10) + '}', resetStart);
+          if (resetStart < 0 || resetEnd < 0) throw new Error('Could not locate resetInput() boundaries.');
+          let resetBlock = main.slice(resetStart, resetEnd);
+          resetBlock = resetBlock.replace(/\\n  input\\.throttle = false;/g, '');
+          resetBlock = resetBlock.replace('  input.moveY = 0;', '  input.moveY = 0;' + String.fromCharCode(10) + '  input.throttle = false;');
+          main = main.slice(0, resetStart) + resetBlock + main.slice(resetEnd);
           main = main.replace("bindHold('boostBtn', 'boost');", "bindHold('boostBtn', 'throttle');");
           main = main.replace(
             "toast('КОНВОЙ ВЫШЕЛ. ДЕРЖИ КУРС НА ВОСТОК.', 'good');",
             "toast(\x60ЦЕЛЬ СЕКТОРА: \x24{SECTORS[0].objective} СОХРАНЯЙ МАШИНЫ И ДОВЕДИ КОНВОЙ ДО ВОРОТ.\x60, 'good');"
           );
-          if (!main.includes("bindHold('boostBtn', 'throttle')") || !main.includes('ЦЕЛЬ СЕКТОРА:')) throw new Error('Gas or mission briefing patch failed.');
+          const towStart = main.indexOf('function towAction() {');
+          const towEnd = main.indexOf(String.fromCharCode(10) + '}', towStart);
+          if (towStart < 0 || towEnd < 0) throw new Error('Could not locate towAction() boundaries.');
+          const towBlock = [
+            'function towAction() {',
+            '  const state = sim.state;',
+            "  if (!state || state.phase !== 'playing') return;",
+            '  const speed = Math.hypot(sim.activeUnit()?.vx ?? 0, sim.activeUnit()?.vy ?? 0);',
+            '  const success = state.rope && speed > 105 ? sim.throwTow() : sim.toggleTow();',
+            "  if (!success) toast('РЯДОМ НЕТ ГРУЗА ДЛЯ ТРОСА. ПОДЪЕДЬ БЛИЖЕ.', 'info');",
+            '  updateUi();',
+            '}'
+          ].join(String.fromCharCode(10));
+          main = main.slice(0, towStart) + towBlock + main.slice(towEnd + 2);
+
+          const doctrineOld = "$('doctrineBtn').addEventListener('click', () => { sim.issueDoctrine(); updateUi(); });";
+          const doctrineNew = "$('doctrineBtn').addEventListener('click', () => { const doctrine = sim.issueDoctrine(); toast('ПРИКАЗ КОНВОЮ: ' + doctrineNames[doctrine] + '.', 'info'); updateUi(); });";
+          main = main.replace(doctrineOld, doctrineNew);
+
+          const swapOld = "  if (alive.length > 1) sim.switchUnit((current + 1) % alive.length);";
+          const swapNew = "  if (alive.length > 1) { sim.switchUnit((current + 1) % alive.length); toast('УПРАВЛЕНИЕ: ' + sim.activeUnit().name.toUpperCase(), 'info'); }";
+          main = main.replace(swapOld, swapNew);
+
+          if (!main.includes("$('swapBtn').disabled = aliveUnitsCount < 2;")) {
+            const convoyLine = main.split(String.fromCharCode(10)).find(line => line.includes("$('convoyCount').textContent"));
+            if (!convoyLine) throw new Error('Convoy count UI anchor missing.');
+            main = main.replace(
+              convoyLine,
+              [
+                '  const aliveUnitsCount = state.units.filter(unit => unit.hp > 0).length;',
+                "  $('convoyCount').textContent = `${aliveUnitsCount}/5`;",
+                "  $('swapBtn').disabled = aliveUnitsCount < 2;"
+              ].join(String.fromCharCode(10))
+            );
+          }
+          if (!main.includes("$('volleyBtn').disabled = state.volleyCooldown > 0;")) {
+            const volleyLine = main.split(String.fromCharCode(10)).find(line => line.includes("$('volleyMeter').style.width"));
+            if (!volleyLine) throw new Error('Volley UI anchor missing.');
+            main = main.replace(
+              volleyLine,
+              [
+                volleyLine,
+                "  $('volleyBtn').disabled = state.volleyCooldown > 0;",
+                "  if (state.volleyFeedback) { toast(state.volleyFeedback, 'info'); state.volleyFeedback = ''; }"
+              ].join(String.fromCharCode(10))
+            );
+          }
+          if (!main.includes("bindHold('boostBtn', 'throttle')") || !main.includes('ЦЕЛЬ СЕКТОРА:')
+            || !main.includes('РЯДОМ НЕТ ГРУЗА ДЛЯ ТРОСА. ПОДЪЕДЬ БЛИЖЕ.')
+            || !main.includes("$('swapBtn').disabled = aliveUnitsCount < 2;")
+            || !main.includes("$('volleyBtn').disabled = state.volleyCooldown > 0;")) {
+            throw new Error('A mobile control feedback patch was not applied.');
+          }
           write(mainPath, main);
 
           const indexPath = 'web/index.html';
@@ -559,8 +646,16 @@ jobs:
               ''
             ].join(String.fromCharCode(10));
           }
+          if (!css.includes('.small-action:disabled, .volley-btn:disabled')) {
+            css += [
+              '',
+              '.small-action:disabled, .volley-btn:disabled { opacity: .38; cursor: not-allowed; filter: saturate(.45); }',
+              '.volley-btn.pressed { border-color: var(--mint); background: linear-gradient(110deg, rgba(52,115,98,.86), rgba(15,35,29,.96)); }',
+              ''
+            ].join(String.fromCharCode(10));
+          }
           write(cssPath, css);
-          console.log('Applied: gas, traction, unique convoy ranks, narrow-screen controls and campaign guidance.');
+          console.log('Applied: visible feedback for tow/doctrine/swap/volley, no-target volley protection and reset-safe gas input.');
           NODE
 
           npm test
