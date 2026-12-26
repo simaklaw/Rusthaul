@@ -670,6 +670,74 @@ jobs:
           npm test
           npm run check
 
+      - name: Make the fuel truck the escort formation anchor
+        id: escort
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          const testPath = 'tests/driving-controls.test.mjs';
+          let source = fs.readFileSync(simPath, 'utf8');
+          let tests = fs.readFileSync(testPath, 'utf8');
+          const oldImport = "import { getDriveControls, applyVehicleTraction, escortFormationTarget, convoyFollowerSlot } from '../web/src/core/simulation.js';";
+          const newImport = "import { GameSimulation, getDriveControls, applyVehicleTraction, escortFormationTarget, convoyFollowerSlot } from '../web/src/core/simulation.js';";
+          const alreadyPatched = source.includes('const escortAnchor = state.sector === 2');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
+          if (!tests.includes("escort doctrine protects the fuel truck even when the player drives away")) {
+            if (!tests.includes(oldImport) && !tests.includes(newImport)) throw new Error('Could not locate driving test import.');
+            tests = tests.replace(oldImport, newImport);
+            tests += [
+              '',
+              "test('escort doctrine protects the fuel truck even when the player drives away', () => {",
+              '  const sim = new GameSimulation({ seed: 2301 });',
+              '  sim.startRun();',
+              '  sim.buildSector(2);',
+              '  const lead = sim.activeUnit();',
+              '  const ally = sim.state.units.find(unit => unit.id !== lead.id);',
+              '  lead.x = 280;',
+              '  lead.y = 1320;',
+              '  lead.angle = 0;',
+              '  ally.x = 900;',
+              '  ally.y = 500;',
+              '  ally.vx = 0;',
+              '  ally.vy = 0;',
+              '  ally.angle = 0;',
+              '  sim.state.truck.x = 1100;',
+              '  sim.state.truck.y = 500;',
+              '  for (let frame = 0; frame < 180; frame += 1) sim.updateAllies(1 / 60);',
+              "  assert.ok(ally.x > 900, 'escort ally should move toward the truck flank, not back toward the player');",
+              "  assert.ok(Math.abs(ally.y - 592) < 150, 'escort ally should remain near the truck protection lane');",
+              '});',
+              ''
+            ].join(String.fromCharCode(10));
+            fs.writeFileSync(testPath, tests);
+          }
+          if (!alreadyPatched) {
+            let red = false;
+            try {
+              cp.execFileSync(process.execPath, ['--test', testPath], { stdio: 'pipe' });
+            } catch (error) {
+              red = true;
+              console.log('Expected RED reproduction confirmed: escort allies ignore the moving fuel truck.');
+            }
+            if (!red) throw new Error('Fuel-truck escort regression test unexpectedly passed before the fix.');
+            const before = "      const escortSlot = escortFormationTarget(lead, followerSlot);\n      let targetX = escortSlot.x;\n      let targetY = escortSlot.y;\n      if (state.doctrine === 'escort') {\n        const threat = this.nearestEnemy(lead, 620);";
+            const after = "      const escortAnchor = state.sector === 2 && state.truck && !state.truck.arrived\n        ? { x: state.truck.x, y: state.truck.y, angle: lead.angle }\n        : lead;\n      const escortSlot = escortFormationTarget(escortAnchor, followerSlot);\n      let targetX = escortSlot.x;\n      let targetY = escortSlot.y;\n      if (state.doctrine === 'escort') {\n        const threat = this.nearestEnemy(escortAnchor, 620);";
+            if (!source.includes(before)) throw new Error('Could not locate escort formation target block.');
+            source = source.replace(before, after);
+            fs.writeFileSync(simPath, source);
+          }
+          NODE
+          node --test tests/driving-controls.test.mjs
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -691,10 +759,12 @@ jobs:
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "rusthaul-shell-v4" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
+          grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           echo "Verified source ZIP contains the exact tested driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
