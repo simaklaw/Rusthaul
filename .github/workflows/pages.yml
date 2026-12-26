@@ -820,7 +820,6 @@ jobs:
               "test('touch joystick returns exactly to its visual center', () => {",
               "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
               "  assert.equal(main.split(\"$('stickKnob').style.transform = 'translate(-50%, -50%)'\").length - 1, 2);",
-              "  assert.match(main, /\$\('stickKnob'\)\.style\.transform = 'translate\(-50%, -50%\)'/);",
               '});',
               ''
             ].join(String.fromCharCode(10));
