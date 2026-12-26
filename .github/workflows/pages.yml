@@ -415,6 +415,14 @@ jobs:
           html = html.replace('<button class="action-btn" id="boostBtn"><span>ϟ</span><small>ГАЗ</small></button>', '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button>');
           write(indexPath, html);
 
+          const coreTestsPath = 'tests/core.test.mjs';
+          let coreTests = read(coreTestsPath);
+          const oldDriveScenario = 'const drive = { moveX: 1, moveY: 0, boost: false, drift: false, volleyHeld: false };';
+          const newDriveScenario = 'const drive = { moveX: 1, moveY: 0, throttle: true, boost: false, drift: false, volleyHeld: false };';
+          if (coreTests.includes(oldDriveScenario)) coreTests = coreTests.replace(oldDriveScenario, newDriveScenario);
+          else if (!coreTests.includes(newDriveScenario)) throw new Error('Volley driving regression test no longer matches the gas-pedal control contract.');
+          write(coreTestsPath, coreTests);
+
           const cssPath = 'web/src/ui.css';
           let css = read(cssPath);
           css = css.replace(
