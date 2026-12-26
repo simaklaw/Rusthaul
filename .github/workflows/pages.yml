@@ -934,6 +934,31 @@ jobs:
           ].join(String.fromCharCode(10));
           if (tests.includes(oldControlTest)) tests = tests.replace(oldControlTest, newControlTests);
           else if (!tests.includes('the steering joystick controls direction only')) throw new Error('Could not replace the old mixed joystick driving test.');
+          if (!tests.includes('braking slows a moving vehicle before selecting reverse')) {
+            tests += [
+              '',
+              "test('braking slows a moving vehicle before selecting reverse', () => {",
+              '  const sim = new GameSimulation({ seed: 3301 });',
+              '  sim.startRun();',
+              '  const unit = sim.activeUnit();',
+              '  unit.x = 1000; unit.y = 780; unit.angle = 0; unit.vx = 100; unit.vy = 0;',
+              '  sim.updatePlayer(1 / 60, { brake: true });',
+              "  assert.ok(unit.vx > 0 && unit.vx < 100, 'brake should slow forward motion before reverse');",
+              '  for (let frame = 0; frame < 60; frame += 1) sim.updatePlayer(1 / 60, { brake: true });',
+              "  assert.ok(unit.vx < 0, 'holding brake after stopping should engage reverse');",
+              '});',
+              '',
+              "test('braking while moving forward keeps steering direction forward', () => {",
+              '  const sim = new GameSimulation({ seed: 3302 });',
+              '  sim.startRun();',
+              '  const unit = sim.activeUnit();',
+              '  unit.x = 1000; unit.y = 780; unit.angle = 0; unit.vx = 100; unit.vy = 0;',
+              '  sim.updatePlayer(1 / 60, { moveX: 1, brake: true });',
+              "  assert.ok(unit.angle > 0, 'braking should not invert steering while the vehicle is still moving forward');",
+              '});',
+              ''
+            ].join(String.fromCharCode(10));
+          }
           fs.writeFileSync(testPath, tests);
 
           if (!mobileTests.includes('brake button is present and bound as a hold control')) {
@@ -944,6 +969,18 @@ jobs:
               "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
               "  assert.match(html, /id=\"brakeBtn\"/);",
               "  assert.ok(main.includes(\"bindHold('brakeBtn', 'brake')\"));",
+              "});",
+              ''
+            ].join(String.fromCharCode(10));
+          }
+          if (!mobileTests.includes('resetInput clears stale keyboard and brake state')) {
+            mobileTests += [
+              '',
+              "test('resetInput clears stale keyboard and brake state', () => {",
+              "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+              "  const reset = main.match(/function resetInput\\(\\) \\{([^}]*)\\}/)?.[1] ?? '';",
+              "  assert.match(reset, /input\\.brake = false/);",
+              "  assert.match(reset, /pressedKeys\\.clear\\(\\)/);",
               "});",
               ''
             ].join(String.fromCharCode(10));
