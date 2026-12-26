@@ -1010,6 +1010,17 @@ jobs:
             if (!red) throw new Error('Driving control regression tests unexpectedly passed before the fix.');
           }
 
+          const newGetControls = [
+            'export function getDriveControls(input = {}) {',
+            '  const steering = clamp(Number(input.moveX) || 0, -1, 1);',
+            '  const throttle = input.brake ? -1 : input.throttle ? 1 : 0;',
+            '  return { throttle, steering, handbrake: Boolean(input.drift) };',
+            '}',
+            '',
+            'export function getSteeringDirection(forwardSpeed) {',
+            '  return Number(forwardSpeed) < -3 ? -1 : 1;',
+            '}'
+          ].join(String.fromCharCode(10));
           const controlStart = sim.indexOf('export function getDriveControls(input = {}) {');
           if (controlStart >= 0 && !sim.includes('export function getSteeringDirection(forwardSpeed)')) {
             const controlEnd = sim.indexOf(String.fromCharCode(10) + '}', controlStart);
