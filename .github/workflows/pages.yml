@@ -186,7 +186,7 @@ jobs:
             '  input.moveY = max > 0 ? dy / max : 0;',
             '  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;'
           ].join('\n');
-          replaceRequired(main, oldStick, newStick);
+          if (!read(main).includes('event.clientX - centerX, 0,')) replaceRequired(main, oldStick, newStick);
 
           const renderer = 'web/src/ui/renderer.js';
           replaceRequired(renderer,
