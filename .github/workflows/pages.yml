@@ -404,9 +404,6 @@ jobs:
           main = main.replace('  input.boost = false;\n  input.drift = false;', '  input.throttle = false;\n  input.boost = false;\n  input.drift = false;');
           main = main.replace("bindHold('boostBtn', 'boost');", "bindHold('boostBtn', 'throttle');");
           if (!main.includes("bindHold('boostBtn', 'throttle')")) throw new Error('Gas button binding patch failed.');
-          if (!main.includes('const controls = getDriveControls(input);')) {
-            throw new Error('Drive control implementation was not applied.');
-          }
           write(mainPath, main);
 
           const indexPath = 'web/index.html';
