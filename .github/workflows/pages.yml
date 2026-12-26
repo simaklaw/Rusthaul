@@ -55,6 +55,18 @@ jobs:
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Project root: $PROJECT_DIR"
 
+      - name: Diagnose game source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="${{ steps.extract.outputs.project_dir }}"
+          echo "=== WEB FILE TREE ==="
+          find "$ROOT/web" -maxdepth 4 -type f -printf '%P (%s bytes)\\n' | sort
+          echo "=== GAME CONFIG AND EFFECTS ==="
+          grep -RniE 'noise|glitch|static|scanline|canvas|joystick|speed|maxSpeed|acceleration|pointer|touch-action' "$ROOT/web" --include='*.js' --include='*.css' --include='*.html' | head -240 || true
+          echo "=== PACKAGE SCRIPTS ==="
+          node -e "console.log(JSON.stringify(require('$ROOT/package.json').scripts,null,2))"
+
       - name: Install dependencies and run checks
         shell: bash
         run: |
