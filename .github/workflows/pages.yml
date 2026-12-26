@@ -187,7 +187,6 @@ jobs:
           console.log('Applied: canvas compatibility, frame-rate drag, bounded joystick and centered knob.');
           NODE
 
-          cd "$PROJECT_ROOT"
           npm test
           npm run check
           cd ..
