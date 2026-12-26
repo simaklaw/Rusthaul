@@ -277,6 +277,7 @@ jobs:
             "  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');",
             "  assert.match(sw, /rusthaul-shell-v4/);",
             "  assert.match(sw, /\\.\\/src\\/core\\/controls\\.js/);",
+            "  assert.equal(sw.split('./src/core/controls.js').length - 1, 1);",
             '});',
             '',
             "test('the opening screen explains the campaign objective and victory condition', () => {",
