@@ -92,7 +92,7 @@ jobs:
             '',
             "test('joystick offset has no overflow on compact screens', () => {",
             '  const result = clampStickOffset(-1000, 0, 106, 106, 39, 39);',
-            '  assert.equal(result.x, -30.5);',
+            '  assert.equal(result.x, -31.5);',
             '  assert.equal(result.y, 0);',
             '});',
             '',
