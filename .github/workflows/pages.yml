@@ -738,6 +738,55 @@ jobs:
           npm test
           npm run check
 
+      - name: Make escort threat positioning relative to the truck anchor
+        id: escortaim
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          const testPath = 'tests/driving-controls.test.mjs';
+          let source = fs.readFileSync(simPath, 'utf8');
+          let tests = fs.readFileSync(testPath, 'utf8');
+          const oldAim = 'const angle = Math.atan2(threat.y - lead.y, threat.x - lead.x);';
+          const newAim = 'const angle = Math.atan2(threat.y - escortAnchor.y, threat.x - escortAnchor.x);';
+          const alreadyPatched = source.includes(newAim);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
+          if (!tests.includes("escort threat approach is calculated from the protected truck, not the player")) {
+            tests += [
+              '',
+              "test('escort threat approach is calculated from the protected truck, not the player', () => {",
+              "  const source = readFileSync(new URL('../web/src/core/simulation.js', import.meta.url), 'utf8');",
+              "  assert.match(source, /Math\\.atan2\\(threat\\.y - escortAnchor\\.y, threat\\.x - escortAnchor\\.x\\)/);",
+              "  assert.doesNotMatch(source, /Math\\.atan2\\(threat\\.y - lead\\.y, threat\\.x - lead\\.x\\)/);",
+              '});',
+              ''
+            ].join(String.fromCharCode(10));
+            fs.writeFileSync(testPath, tests);
+          }
+          if (!alreadyPatched) {
+            let red = false;
+            try {
+              cp.execFileSync(process.execPath, ['--test', testPath], { stdio: 'pipe' });
+            } catch (error) {
+              red = true;
+              console.log('Expected RED reproduction confirmed: escort threat interception is aimed relative to the player.');
+            }
+            if (!red) throw new Error('Escort aiming regression test unexpectedly passed before the fix.');
+            if (!source.includes(oldAim)) throw new Error('Could not find escort threat aiming expression.');
+            source = source.replace(oldAim, newAim);
+            fs.writeFileSync(simPath, source);
+          }
+          NODE
+          node --test tests/driving-controls.test.mjs
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -761,10 +810,12 @@ jobs:
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
+          grep -q "threat.y - escortAnchor.y" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "escort threat approach is calculated from the protected truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           echo "Verified source ZIP contains the exact tested driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
