@@ -40,6 +40,7 @@ jobs:
             core.info('Project ZIP downloaded.');
 
       - name: Extract project
+        id: extract
         shell: bash
         run: |
           set -euo pipefail
@@ -51,14 +52,14 @@ jobs:
             find extracted -maxdepth 4 -type f | head -80
             exit 1
           fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Project root: $PROJECT_DIR"
 
       - name: Install dependencies and run checks
         shell: bash
         run: |
           set -euo pipefail
-          cd "$PROJECT_DIR"
+          cd "${{ steps.extract.outputs.project_dir }}"
           if [ -f package-lock.json ]; then
             npm ci
           else
@@ -73,7 +74,7 @@ jobs:
       - name: Upload browser game
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ${{ env.PROJECT_DIR }}/web
+          path: ${{ steps.extract.outputs.project_dir }}/web
 
   deploy:
     environment:
