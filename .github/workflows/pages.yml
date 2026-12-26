@@ -63,9 +63,9 @@ jobs:
           echo "=== WEB FILE TREE ==="
           find "$ROOT/web" -maxdepth 4 -type f -printf '%P (%s bytes)\\n' | sort
           echo "=== GAME CONFIG AND EFFECTS ==="
-          grep -RniE 'noise|glitch|static|scanline|canvas|joystick|speed|maxSpeed|acceleration|pointer|touch-action' "$ROOT/web" --include='*.js' --include='*.css' --include='*.html' | head -240 || true
+          (grep -RniE 'noise|glitch|static|scanline|canvas|joystick|speed|maxSpeed|acceleration|pointer|touch-action' "$ROOT/web" --include='*.js' --include='*.css' --include='*.html' || true) | sed -n '1,240p'
           echo "=== PACKAGE SCRIPTS ==="
-          node -e "console.log(JSON.stringify(require('$ROOT/package.json').scripts,null,2))"
+          node -e "const p=require('./$ROOT/package.json'); console.log(JSON.stringify(p.scripts,null,2))"
 
       - name: Install dependencies and run checks
         shell: bash
