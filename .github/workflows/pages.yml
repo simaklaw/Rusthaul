@@ -899,6 +899,8 @@ jobs:
             && sim.includes('const throttle = input.brake ? -1 : input.throttle ? 1 : 0;')
             && main.includes("bindHold('brakeBtn', 'brake')")
             && html.includes('id="brakeBtn"')
+            && main.includes('event.clientX - centerX, 0,')
+            && main.includes('pressedKeys.clear();')
             && sw.includes('rusthaul-shell-v5');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
 
@@ -1134,10 +1136,13 @@ jobs:
           else if (!main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
           fs.writeFileSync(mainPath, main);
 
-          html = html.replace(
-            '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button>',
-            '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button><button class="action-btn brake-btn" id="brakeBtn" aria-label="Тормоз и задний ход"><span>↓</span><small>ТОРМОЗ</small></button>'
-          );
+          if (!html.includes('id="brakeBtn"')) {
+            html = html.replace(
+              '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button>',
+              '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button><button class="action-btn brake-btn" id="brakeBtn" aria-label="Тормоз и задний ход"><span>↓</span><small>ТОРМОЗ</small></button>'
+            );
+          }
+          if ((html.match(/id="brakeBtn"/g) ?? []).length !== 1) throw new Error('Brake control must have exactly one DOM id.');
           html = html.replace(
             'Джойстик влево/вправо — поворот, вверх/вниз — вперёд/назад. Кнопка ГАЗ сама разгоняет машину вперёд, её можно удерживать одновременно с поворотом. SPACE — ручник и контролируемый занос; SHIFT — дополнительный форсаж на клавиатуре.',
             'Джойстик влево/вправо — только поворот. Удерживай ГАЗ для движения вперёд; ТОРМОЗ замедляет машину, а после остановки включает задний ход. Можно одновременно рулить и нажимать педали. A/D — руль, W — газ, S — тормоз/реверс. SPACE — ручник и контролируемый занос; SHIFT — форсаж.'
