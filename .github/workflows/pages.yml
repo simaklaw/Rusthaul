@@ -1082,7 +1082,7 @@ jobs:
           ].join(String.fromCharCode(10));
           fs.writeFileSync(cssPath, css);
 
-          sw = sw.replaceAll('rusthaul-shell-v5', 'rusthaul-shell-v5');
+          sw = sw.replaceAll('rusthaul-shell-v4', 'rusthaul-shell-v5');
           fs.writeFileSync(swPath, sw);
           NODE
           node --test tests/driving-controls.test.mjs tests/mobile-controls.test.mjs
@@ -1119,7 +1119,7 @@ jobs:
           grep -q "touch joystick returns exactly to its visual center" "$VERIFIED_ROOT/tests/mobile-controls.test.mjs"
           grep -q "export function getSteeringDirection" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "id=\"brakeBtn\"" "$VERIFIED_ROOT/web/index.html"
-          grep -q "bindHold(\x27brakeBtn\x27, \x27brake\x27)" "$VERIFIED_ROOT/web/src/main.js"
+          grep -q "bindHold('brakeBtn', 'brake')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "rusthaul-shell-v5" "$VERIFIED_ROOT/web/sw.js"
           echo "Verified source ZIP contains the exact tested driving, mission, and offline-cache changes."
 
