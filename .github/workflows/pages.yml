@@ -224,7 +224,9 @@ jobs:
             && source.includes('export function escortFormationTarget(')
             && read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')")
             && read('web/sw.js').includes("rusthaul-shell-v3")
-            && read('web/sw.js').includes("'./src/core/controls.js'");
+            && read('web/sw.js').includes("'./src/core/controls.js'")
+            && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
+            && read('web/index.html').includes('Цель всего перегона — провести колонну');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
 
           fs.mkdirSync('tests', { recursive: true });
@@ -267,6 +269,14 @@ jobs:
             "  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');",
             "  assert.match(sw, /rusthaul-shell-v3/);",
             "  assert.match(sw, /\\.\\/src\\/core\\/controls\\.js/);",
+            '});',
+            '',
+            "test('the opening screen explains the campaign objective and victory condition', () => {",
+            "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+            "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+            "  assert.match(main, /ЦЕЛЬ СЕКТОРА/);",
+            "  assert.match(html, /Цель всего перегона — провести колонну/);",
+            "  assert.match(html, /доведи конвой до выхода/);",
             '});'
           ].join(String.fromCharCode(10)) + String.fromCharCode(10));
 
@@ -412,7 +422,11 @@ jobs:
           );
           main = main.replace('  input.boost = false;\n  input.drift = false;', '  input.throttle = false;\n  input.boost = false;\n  input.drift = false;');
           main = main.replace("bindHold('boostBtn', 'boost');", "bindHold('boostBtn', 'throttle');");
-          if (!main.includes("bindHold('boostBtn', 'throttle')")) throw new Error('Gas button binding patch failed.');
+          main = main.replace(
+            "toast('КОНВОЙ ВЫШЕЛ. ДЕРЖИ КУРС НА ВОСТОК.', 'good');",
+            "toast(\x60ЦЕЛЬ СЕКТОРА: \x24{SECTORS[0].objective} СОХРАНЯЙ МАШИНЫ И ДОВЕДИ КОНВОЙ ДО ВОРОТ.\x60, 'good');"
+          );
+          if (!main.includes("bindHold('boostBtn', 'throttle')") || !main.includes('ЦЕЛЬ СЕКТОРА:')) throw new Error('Gas or mission briefing patch failed.');
           write(mainPath, main);
 
           const indexPath = 'web/index.html';
@@ -420,6 +434,10 @@ jobs:
           html = html.replace(
             '<article><b>01 · КУРС И РЕВЕРС</b><p>Джойстик или WASD задают направление. Если целишься назад на малой скорости — машина сдаёт задним ходом. SHIFT — форсаж только в движении, SPACE — управляемый занос.</p></article>',
             '<article><b>01 · РУЛЬ, ГАЗ И РЕВЕРС</b><p>Джойстик влево/вправо — поворот, вверх/вниз — вперёд/назад. Кнопка ГАЗ сама разгоняет машину вперёд, её можно удерживать одновременно с поворотом. SPACE — ручник и контролируемый занос; SHIFT — дополнительный форсаж на клавиатуре.</p></article>'
+          );
+          html = html.replace(
+            '<article><b>06 · ПЯТЬ СЕКТОРОВ</b><p>Застава → топливовоз → три контейнера → минная долина → Цитадель Барона. В конце сектора выбери один из трёх модулей. Износ машин переносится — береги ветеранов.</p></article>',
+            '<article><b>06 · ПЯТЬ СЕКТОРОВ</b><p>Цель всего перегона — провести колонну через пять секторов в Зелёную Землю. 1: разбей заставу и открой ворота; 2: сохрани топливовоз; 3: доставь три контейнера в депо; 4: уничтожь узел ПВО и пройди минное поле; 5: сними щит, победи Барона и доведи конвой до выхода. Между секторами выбирай модуль, ремонтируй и береги ветеранов.</p></article>'
           );
           html = html.replace('<button class="action-btn" id="boostBtn"><span>ϟ</span><small>ГАЗ</small></button>', '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button>');
           write(indexPath, html);
