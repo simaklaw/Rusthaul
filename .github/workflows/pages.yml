@@ -223,7 +223,7 @@ jobs:
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
             && read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')");
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + '\\n');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + '\n');
 
           fs.mkdirSync('tests', { recursive: true });
           write('tests/driving-controls.test.mjs', [
@@ -259,7 +259,7 @@ jobs:
             '  assert.ok(Math.abs(slot.y - 100) > Math.abs(slot.x - 100));',
             '  assert.notEqual(slot.y, 100);',
             '});'
-          ].join('\\n') + '\\n');
+          ].join('\n') + '\n');
 
           if (!alreadyPatched) {
             let red = false;
@@ -276,7 +276,7 @@ jobs:
           }
 
           const start = source.indexOf('  updatePlayer(dt, input) {');
-          const end = source.indexOf('\\n  updateAllies(dt) {', start);
+          const end = source.indexOf('\n  updateAllies(dt) {', start);
           if (start < 0 || end < 0) throw new Error('Could not locate updatePlayer method boundaries.');
           const updatedPlayer = [
             '  updatePlayer(dt, input) {',
@@ -332,7 +332,7 @@ jobs:
             '    }',
             '  }',
             ''
-          ].join('\\n');
+          ].join('\n');
           if (!alreadyPatched) write(simPath, source.slice(0, start) + updatedPlayer + source.slice(end + 1));
 
           let simSource = read(simPath);
@@ -367,14 +367,14 @@ jobs:
               '  return { x: lead.x - c * rear + s * side * flank, y: lead.y - s * rear - c * side * flank };',
               '}',
               ''
-            ].join('\\n');
+            ].join('\n');
             write(simPath, simSource);
           }
 
           const oldFormation = [
             '      let targetX = lead.x + Math.cos(lead.angle + Math.PI + (index % 2 ? 0.65 : -0.65)) * (90 + index * 34);',
             '      let targetY = lead.y + Math.sin(lead.angle + Math.PI + (index % 2 ? 0.65 : -0.65)) * (90 + index * 34);'
-          ].join('\\n');
+          ].join('\n');
           const newFormation = [
             '      const escortSlot = escortFormationTarget(lead, index);',
             '      let targetX = escortSlot.x;',
@@ -388,7 +388,7 @@ jobs:
             '          targetY = threat.y - Math.sin(angle) * 110 + Math.cos(angle) * side * 72;',
             '        }',
             '      }'
-          ].join('\\n');
+          ].join('\n');
           if (!simSource.includes('const escortSlot = escortFormationTarget(lead, index);')) {
             if (!simSource.includes(oldFormation)) throw new Error('Escort formation patch anchor not found.');
             simSource = simSource.replace(oldFormation, newFormation);
