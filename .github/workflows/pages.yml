@@ -225,7 +225,7 @@ jobs:
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
             && read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')")
-            && read('web/sw.js').includes("rusthaul-shell-v4")
+            && read('web/sw.js').includes("rusthaul-shell-v5")
             && read('web/sw.js').includes("'./src/core/controls.js'")
             && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
             && read('web/index.html').includes('Цель всего перегона — провести колонну')
@@ -275,7 +275,7 @@ jobs:
             '',
             "test('offline app shell caches the new controls module and invalidates the old cache', () => {",
             "  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');",
-            "  assert.match(sw, /rusthaul-shell-v4/);",
+            "  assert.match(sw, /rusthaul-shell-v5/);",
             "  assert.match(sw, /\\.\\/src\\/core\\/controls\\.js/);",
             "  assert.equal(sw.split('./src/core/controls.js').length - 1, 1);",
             '});',
@@ -613,13 +613,13 @@ jobs:
           const swLines = sw.split(newline).filter(line => line.trim() !== "'./src/core/controls.js',");
           const cacheLineIndex = swLines.findIndex(line => line.startsWith('const CACHE_NAME ='));
           if (cacheLineIndex < 0) throw new Error('Service worker cache version line is missing.');
-          swLines[cacheLineIndex] = "const CACHE_NAME = 'rusthaul-shell-v4';";
+          swLines[cacheLineIndex] = "const CACHE_NAME = 'rusthaul-shell-v5';";
           sw = swLines.join(newline);
           const simulationEntry = "  './src/core/simulation.js',";
           if (!sw.includes(simulationEntry)) throw new Error('Service worker simulation cache entry is missing.');
           sw = sw.replace(simulationEntry, simulationEntry + newline + "  './src/core/controls.js',");
           const controlsEntries = sw.split(newline).filter(line => line.trim() === "'./src/core/controls.js',").length;
-          if (!sw.includes("rusthaul-shell-v4") || controlsEntries !== 1) {
+          if (!sw.includes("rusthaul-shell-v5") || controlsEntries !== 1) {
             throw new Error('Offline shell cache must use v4 and include exactly one controls module entry.');
           }
           write(swPath, sw);
@@ -869,6 +869,226 @@ jobs:
           npm test
           npm run check
 
+      - name: Rebuild driving controls around steering, throttle and brake
+        id: drivecontrols
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          const mainPath = 'web/src/main.js';
+          const htmlPath = 'web/index.html';
+          const cssPath = 'web/src/ui.css';
+          const swPath = 'web/sw.js';
+          const testPath = 'tests/driving-controls.test.mjs';
+          const mobileTestPath = 'tests/mobile-controls.test.mjs';
+          let sim = fs.readFileSync(simPath, 'utf8');
+          let main = fs.readFileSync(mainPath, 'utf8');
+          let html = fs.readFileSync(htmlPath, 'utf8');
+          let css = fs.readFileSync(cssPath, 'utf8');
+          let sw = fs.readFileSync(swPath, 'utf8');
+          let tests = fs.readFileSync(testPath, 'utf8');
+          let mobileTests = fs.readFileSync(mobileTestPath, 'utf8');
+
+          const alreadyPatched = sim.includes('export function getSteeringDirection(forwardSpeed)')
+            && sim.includes('const throttle = input.brake ? -1 : input.throttle ? 1 : 0;')
+            && main.includes("bindHold('brakeBtn', 'brake')")
+            && html.includes('id="brakeBtn"')
+            && sw.includes('rusthaul-shell-v5');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
+
+          const oldImport = "GameSimulation, getDriveControls, applyVehicleTraction, escortFormationTarget, convoyFollowerSlot";
+          const newImport = "GameSimulation, getDriveControls, getSteeringDirection, applyVehicleTraction, escortFormationTarget, convoyFollowerSlot";
+          if (!tests.includes(newImport)) {
+            if (!tests.includes(oldImport)) throw new Error('Driving test import could not be located.');
+            tests = tests.replace(oldImport, newImport);
+          }
+          const oldControlTest = [
+            "test('the joystick steers and supports forward and reverse independently of the gas button', () => {",
+            "  assert.deepEqual(getDriveControls({ moveX: 0.7, moveY: -0.8 }), { throttle: 0.8, steering: 0.7, handbrake: false });",
+            "  assert.deepEqual(getDriveControls({ moveY: 0.75 }), { throttle: -0.75, steering: 0, handbrake: false });",
+            "});"
+          ].join(String.fromCharCode(10));
+          const newControlTests = [
+            "test('the steering joystick controls direction only, never accidental acceleration or reverse', () => {",
+            "  assert.deepEqual(getDriveControls({ moveX: 0.7, moveY: -1 }), { throttle: 0, steering: 0.7, handbrake: false });",
+            "  assert.deepEqual(getDriveControls({ moveX: -0.4, moveY: 1 }), { throttle: 0, steering: -0.4, handbrake: false });",
+            "});",
+            "",
+            "test('gas accelerates and brake slows down or selects reverse when stopped', () => {",
+            "  assert.deepEqual(getDriveControls({ throttle: true }), { throttle: 1, steering: 0, handbrake: false });",
+            "  assert.deepEqual(getDriveControls({ brake: true }), { throttle: -1, steering: 0, handbrake: false });",
+            "  assert.deepEqual(getDriveControls({ throttle: true, brake: true }), { throttle: -1, steering: 0, handbrake: false });",
+            "});",
+            "",
+            "test('steering direction follows actual vehicle movement, not the brake button', () => {",
+            "  assert.equal(getSteeringDirection(120), 1);",
+            "  assert.equal(getSteeringDirection(0), 1);",
+            "  assert.equal(getSteeringDirection(-25), -1);",
+            "});"
+          ].join(String.fromCharCode(10));
+          if (tests.includes(oldControlTest)) tests = tests.replace(oldControlTest, newControlTests);
+          else if (!tests.includes('the steering joystick controls direction only')) throw new Error('Could not replace the old mixed joystick driving test.');
+          fs.writeFileSync(testPath, tests);
+
+          if (!mobileTests.includes('brake button is present and bound as a hold control')) {
+            mobileTests += [
+              '',
+              "test('brake button is present and bound as a hold control', () => {",
+              "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+              "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+              "  assert.match(html, /id=\"brakeBtn\"/);",
+              "  assert.match(main, /bindHold\('brakeBtn', 'brake'\)/);",
+              "});",
+              ''
+            ].join(String.fromCharCode(10));
+          }
+          fs.writeFileSync(mobileTestPath, mobileTests);
+
+          if (!alreadyPatched) {
+            let red = false;
+            try {
+              cp.execFileSync(process.execPath, ['--test', testPath, mobileTestPath], { stdio: 'pipe' });
+            } catch (error) {
+              red = true;
+              console.log('Expected RED reproduced: joystick vertical movement conflicts with the gas button, and there is no dedicated brake/reverse control.');
+            }
+            if (!red) throw new Error('Driving control regression tests unexpectedly passed before the fix.');
+          }
+
+          const oldGetControls = [
+            'export function getDriveControls(input = {}) {',
+            '  const steering = clamp(Number(input.moveX) || 0, -1, 1);',
+            '  const stickThrottle = clamp(-(Number(input.moveY) || 0), -1, 1);',
+            '  const throttle = Math.abs(stickThrottle) > 0.12 ? stickThrottle : input.throttle ? 1 : 0;',
+            '  return { throttle, steering, handbrake: Boolean(input.drift) };',
+            '}'
+          ].join(String.fromCharCode(10));
+          const newGetControls = [
+            'export function getDriveControls(input = {}) {',
+            '  const steering = clamp(Number(input.moveX) || 0, -1, 1);',
+            '  const throttle = input.brake ? -1 : input.throttle ? 1 : 0;',
+            '  return { throttle, steering, handbrake: Boolean(input.drift) };',
+            '}',
+            '',
+            'export function getSteeringDirection(forwardSpeed) {',
+            '  return Number(forwardSpeed) < -3 ? -1 : 1;',
+            '}'
+          ].join(String.fromCharCode(10));
+          if (sim.includes(oldGetControls)) sim = sim.replace(oldGetControls, newGetControls);
+          else if (!sim.includes('export function getSteeringDirection(forwardSpeed)')) throw new Error('Could not locate current driving control mapping.');
+
+          const oldTurn = [
+            '    if (Math.abs(steering) > 0.025) {',
+            '      const speedFactor = 0.25 + clamp(speedBeforeTurn / Math.max(1, maxSpeed), 0, 1) * 0.75;',
+            '      const direction = throttle < -0.08 ? -1 : 1;',
+            '      unit.angle += steering * unit.turn * speedFactor * direction * dt;',
+            '    }'
+          ].join(String.fromCharCode(10));
+          const newTurn = [
+            '    if (Math.abs(steering) > 0.025) {',
+            '      const headingXBeforeTurn = Math.cos(unit.angle);',
+            '      const headingYBeforeTurn = Math.sin(unit.angle);',
+            '      const forwardSpeedBeforeTurn = unit.vx * headingXBeforeTurn + unit.vy * headingYBeforeTurn;',
+            '      const speedFactor = 0.25 + clamp(speedBeforeTurn / Math.max(1, maxSpeed), 0, 1) * 0.75;',
+            '      const direction = getSteeringDirection(forwardSpeedBeforeTurn);',
+            '      unit.angle += steering * unit.turn * speedFactor * direction * dt;',
+            '    }'
+          ].join(String.fromCharCode(10));
+          if (sim.includes(oldTurn)) sim = sim.replace(oldTurn, newTurn);
+          else if (!sim.includes('getSteeringDirection(forwardSpeedBeforeTurn)')) throw new Error('Could not locate steering direction calculation.');
+          fs.writeFileSync(simPath, sim);
+
+          main = main.replace(
+            'const input = { moveX: 0, moveY: 0, throttle: false, boost: false, drift: false, volleyHeld: false };',
+            'const input = { moveX: 0, moveY: 0, throttle: false, brake: false, boost: false, drift: false, volleyHeld: false };'
+          );
+          main = main.replace('  input.throttle = false;\n  input.boost = false;', '  input.throttle = false;\n  input.brake = false;\n  input.boost = false;');
+          main = main.replace("bindHold('boostBtn', 'throttle');", "bindHold('boostBtn', 'throttle');\nbindHold('brakeBtn', 'brake');");
+          const oldKeyMap = [
+            'const keyMap = new Map([',
+            "  ['KeyW', ['moveY', -1]], ['ArrowUp', ['moveY', -1]], ['ц', ['moveY', -1]],",
+            "  ['KeyS', ['moveY', 1]], ['ArrowDown', ['moveY', 1]], ['ы', ['moveY', 1]],",
+            "  ['KeyA', ['moveX', -1]], ['ArrowLeft', ['moveX', -1]], ['ф', ['moveX', -1]],",
+            "  ['KeyD', ['moveX', 1]], ['ArrowRight', ['moveX', 1]], ['в', ['moveX', 1]],",
+            ']);'
+          ].join(String.fromCharCode(10));
+          const newKeyMap = [
+            'const keyMap = new Map([',
+            "  ['KeyW', ['throttle', 1]], ['ArrowUp', ['throttle', 1]], ['ц', ['throttle', 1]],",
+            "  ['KeyS', ['brake', 1]], ['ArrowDown', ['brake', 1]], ['ы', ['brake', 1]],",
+            "  ['KeyA', ['moveX', -1]], ['ArrowLeft', ['moveX', -1]], ['ф', ['moveX', -1]],",
+            "  ['KeyD', ['moveX', 1]], ['ArrowRight', ['moveX', 1]], ['в', ['moveX', 1]],",
+            ']);'
+          ].join(String.fromCharCode(10));
+          if (main.includes(oldKeyMap)) main = main.replace(oldKeyMap, newKeyMap);
+          else if (!main.includes("['KeyW', ['throttle', 1]]")) throw new Error('Could not locate keyboard driving map.');
+          const oldKeyboardMove = [
+            'function updateKeyboardMove() {',
+            '  let x = 0; let y = 0;',
+            '  for (const code of pressedKeys) {',
+            '    const pair = keyMap.get(code);',
+            '    if (!pair) continue;',
+            "    if (pair[0] === 'moveX') x += pair[1];",
+            '    else y += pair[1];',
+            '  }',
+            '  const magnitude = Math.hypot(x, y) || 1;',
+            '  input.moveX = x / magnitude;',
+            '  input.moveY = y / magnitude;',
+            '}'
+          ].join(String.fromCharCode(10));
+          const newKeyboardMove = [
+            'function updateKeyboardMove() {',
+            '  let x = 0;',
+            '  let throttle = false;',
+            '  let brake = false;',
+            '  for (const code of pressedKeys) {',
+            '    const pair = keyMap.get(code);',
+            '    if (!pair) continue;',
+            "    if (pair[0] === 'moveX') x += pair[1];",
+            "    if (pair[0] === 'throttle') throttle = true;",
+            "    if (pair[0] === 'brake') brake = true;",
+            '  }',
+            '  input.moveX = Math.max(-1, Math.min(1, x));',
+            '  input.moveY = 0;',
+            '  input.throttle = throttle;',
+            '  input.brake = brake;',
+            '}'
+          ].join(String.fromCharCode(10));
+          if (main.includes(oldKeyboardMove)) main = main.replace(oldKeyboardMove, newKeyboardMove);
+          else if (!main.includes("input.brake = brake;")) throw new Error('Could not locate keyboard movement reducer.');
+          fs.writeFileSync(mainPath, main);
+
+          html = html.replace(
+            '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button>',
+            '<button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button><button class="action-btn brake-btn" id="brakeBtn" aria-label="Тормоз и задний ход"><span>↓</span><small>ТОРМОЗ</small></button>'
+          );
+          html = html.replace(
+            'Джойстик влево/вправо — поворот, вверх/вниз — вперёд/назад. Кнопка ГАЗ сама разгоняет машину вперёд, её можно удерживать одновременно с поворотом. SPACE — ручник и контролируемый занос; SHIFT — дополнительный форсаж на клавиатуре.',
+            'Джойстик влево/вправо — только поворот. Удерживай ГАЗ для движения вперёд; ТОРМОЗ замедляет машину, а после остановки включает задний ход. Можно одновременно рулить и нажимать педали. A/D — руль, W — газ, S — тормоз/реверс. SPACE — ручник и контролируемый занос; SHIFT — форсаж.'
+          );
+          fs.writeFileSync(htmlPath, html);
+
+          if (!css.includes('.brake-btn')) css += [
+            '',
+            '.brake-btn span { color: #e6a18c; }',
+            '.brake-btn.pressed { border-color: rgba(235,130,106,.9); background: rgba(135,54,39,.82); }',
+            ''
+          ].join(String.fromCharCode(10));
+          fs.writeFileSync(cssPath, css);
+
+          sw = sw.replaceAll('rusthaul-shell-v5', 'rusthaul-shell-v5');
+          fs.writeFileSync(swPath, sw);
+          NODE
+          node --test tests/driving-controls.test.mjs tests/mobile-controls.test.mjs
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -888,7 +1108,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v4" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v5" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
@@ -897,10 +1117,14 @@ jobs:
           grep -q "0.9975" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "0.0015" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "touch joystick returns exactly to its visual center" "$VERIFIED_ROOT/tests/mobile-controls.test.mjs"
+          grep -q "export function getSteeringDirection" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "id=\"brakeBtn\"" "$VERIFIED_ROOT/web/index.html"
+          grep -q "bindHold(\x27brakeBtn\x27, \x27brake\x27)" "$VERIFIED_ROOT/web/src/main.js"
+          grep -q "rusthaul-shell-v5" "$VERIFIED_ROOT/web/sw.js"
           echo "Verified source ZIP contains the exact tested driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
