@@ -276,7 +276,7 @@ jobs:
           }
 
           const start = source.indexOf('  updatePlayer(dt, input) {');
-          const end = source.indexOf('\n  updateAllies(dt) {', start);
+          const end = source.indexOf(String.fromCharCode(10) + '  updateAllies(dt) {', start);
           if (start < 0 || end < 0) throw new Error('Could not locate updatePlayer method boundaries.');
           const updatedPlayer = [
             '  updatePlayer(dt, input) {',
