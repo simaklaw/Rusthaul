@@ -936,6 +936,22 @@ jobs:
           ].join(String.fromCharCode(10));
           if (tests.includes(oldControlTest)) tests = tests.replace(oldControlTest, newControlTests);
           else if (!tests.includes('the steering joystick controls direction only')) throw new Error('Could not replace the old mixed joystick driving test.');
+          if (!tests.includes('brake does not engage reverse until the vehicle has nearly stopped')) {
+            tests += [
+              '',
+              "test('brake does not engage reverse until the vehicle has nearly stopped', () => {",
+              '  const sim = new GameSimulation({ seed: 3303 });',
+              '  sim.startRun();',
+              '  const unit = sim.activeUnit();',
+              '  unit.x = 1000; unit.y = 780; unit.angle = 0; unit.vx = 80; unit.vy = 0; unit.acceleration = 30;',
+              '  for (let frame = 0; frame < 60; frame += 1) sim.updatePlayer(1 / 60, { brake: true });',
+              "  assert.ok(unit.vx > 0, 'brake must not switch to reverse while the vehicle is still rolling forward');",
+              '  for (let frame = 0; frame < 100; frame += 1) sim.updatePlayer(1 / 60, { brake: true });',
+              "  assert.ok(unit.vx < 0, 'reverse should engage after forward motion has stopped');",
+              '});',
+              ''
+            ].join(String.fromCharCode(10));
+          }
           if (!tests.includes('braking slows a moving vehicle before selecting reverse')) {
             tests += [
               '',
@@ -1051,6 +1067,22 @@ jobs:
           ].join(String.fromCharCode(10));
           if (sim.includes(oldTurn)) sim = sim.replace(oldTurn, newTurn);
           else if (!sim.includes('getSteeringDirection(forwardSpeedBeforeTurn)')) throw new Error('Could not locate steering direction calculation.');
+          const oldBrakeLogic = [
+            '    } else if (throttle < -0.025) {',
+            '      if (forwardSpeed > 16) forwardSpeed = Math.max(0, forwardSpeed - unit.acceleration * 1.65 * Math.abs(throttle) * dt);',
+            '      else forwardSpeed += unit.acceleration * 0.62 * throttle * fuelFactor * dt;',
+            '    }'
+          ].join(String.fromCharCode(10));
+          const newBrakeLogic = [
+            '    } else if (throttle < -0.025) {',
+            '      const brakeForce = unit.acceleration * 1.65 * Math.abs(throttle) * dt;',
+            '      if (forwardSpeed > 1.5) forwardSpeed = Math.max(0, forwardSpeed - brakeForce);',
+            '      else if (forwardSpeed < -1.5) forwardSpeed = Math.min(0, forwardSpeed + brakeForce);',
+            '      else forwardSpeed += unit.acceleration * 0.62 * throttle * fuelFactor * dt;',
+            '    }'
+          ].join(String.fromCharCode(10));
+          if (sim.includes(oldBrakeLogic)) sim = sim.replace(oldBrakeLogic, newBrakeLogic);
+          else if (!sim.includes('if (forwardSpeed > 1.5) forwardSpeed = Math.max(0, forwardSpeed - brakeForce);')) throw new Error('Could not locate brake/reverse transition logic.');
           fs.writeFileSync(simPath, sim);
 
           main = main.replace(
@@ -1134,6 +1166,8 @@ jobs:
           ].join(String.fromCharCode(10));
           if (main.includes(oldStickInput)) main = main.replace(oldStickInput, newStickInput);
           else if (!main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
+          main = main.replace('  pressedKeys.clear();\\n  pressedKeys.clear();', '  pressedKeys.clear();');
+          main = main.replace("bindHold('brakeBtn', 'brake');\\nbindHold('brakeBtn', 'brake');", "bindHold('brakeBtn', 'brake');");
           fs.writeFileSync(mainPath, main);
 
           if (!html.includes('id="brakeBtn"')) {
