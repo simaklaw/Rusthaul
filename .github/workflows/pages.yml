@@ -144,9 +144,11 @@ jobs:
           ].join('\n') + '\n');
 
           const simulation = 'web/src/core/simulation.js';
-          replaceRequired(simulation,
-            '    const drag = Math.pow(input.drift ? 0.982 : 0.91, dt * 60);',
-            '    const drag = driveDrag(dt, Boolean(input.drift));');
+          if (!read(simulation).includes('export function getDriveControls(')) {
+            replaceRequired(simulation,
+              '    const drag = Math.pow(input.drift ? 0.982 : 0.91, dt * 60);',
+              '    const drag = driveDrag(dt, Boolean(input.drift));');
+          }
           let simSource = read(simulation);
           if (!simSource.includes('export function driveDrag(')) {
             simSource += [
@@ -471,6 +473,29 @@ jobs:
 
           npm test
           npm run check
+
+      - name: Refresh patched archive after all gameplay fixes
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          PROJECT_PARENT="$(dirname "$PROJECT_ROOT")"
+          PROJECT_NAME="$(basename "$PROJECT_ROOT")"
+          cd "$PROJECT_PARENT"
+          rm -f "$RUNNER_TEMP/rusthaul-convoy-patched.zip"
+          zip -qr "$RUNNER_TEMP/rusthaul-convoy-patched.zip" "$PROJECT_NAME"
+          VERIFY_DIR="$RUNNER_TEMP/rusthaul-archive-verify"
+          rm -rf "$VERIFY_DIR"
+          mkdir -p "$VERIFY_DIR"
+          unzip -q "$RUNNER_TEMP/rusthaul-convoy-patched.zip" -d "$VERIFY_DIR"
+          VERIFIED_ROOT="$VERIFY_DIR/$PROJECT_NAME"
+          grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "bindHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
+          grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
+          grep -q "rusthaul-shell-v3" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
+          echo "Verified source ZIP contains the exact tested driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
         if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true')
