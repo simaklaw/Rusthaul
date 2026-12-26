@@ -901,7 +901,9 @@ jobs:
             && html.includes('id="brakeBtn"')
             && main.includes('event.clientX - centerX, 0,')
             && main.includes('pressedKeys.clear();')
-            && sw.includes('rusthaul-shell-v5');
+            && sw.includes('rusthaul-shell-v5')
+            && css.includes('grid-template-columns: repeat(3, minmax(0, 1fr))')
+            && html.includes('aria-label="Рулевой джойстик"');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
 
           const oldImport = "GameSimulation, getDriveControls, applyVehicleTraction, escortFormationTarget, convoyFollowerSlot";
@@ -1000,6 +1002,19 @@ jobs:
               "  assert.match(reset, /input\\.brake = false/);",
               "  assert.match(reset, /pressedKeys\\.clear\\(\\)/);",
               "});",
+              ''
+            ].join(String.fromCharCode(10));
+          }
+          if (!mobileTests.includes('compact mobile action controls use a readable two-row grid')) {
+            mobileTests += [
+              '',
+              "test('compact mobile action controls use a readable two-row grid', () => {",
+              "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
+              "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+              "  assert.ok(css.includes('grid-template-columns: repeat(3, minmax(0, 1fr))'));",
+              "  assert.ok(html.includes('aria-label=\"Рулевой джойстик\"'));",
+              "  assert.ok(html.includes('<small>РУЛЬ</small>'));",
+              '});',
               ''
             ].join(String.fromCharCode(10));
           }
@@ -1191,14 +1206,26 @@ jobs:
           if ((html.match(/id="brakeBtn"/g) ?? []).length !== 1) throw new Error('Brake control must have exactly one DOM id.');
           html = html.replace(
             'Джойстик влево/вправо — поворот, вверх/вниз — вперёд/назад. Кнопка ГАЗ сама разгоняет машину вперёд, её можно удерживать одновременно с поворотом. SPACE — ручник и контролируемый занос; SHIFT — дополнительный форсаж на клавиатуре.',
-            'Джойстик влево/вправо — только поворот. Удерживай ГАЗ для движения вперёд; ТОРМОЗ замедляет машину, а после остановки включает задний ход. Можно одновременно рулить и нажимать педали. A/D — руль, W — газ, S — тормоз/реверс. SPACE — ручник и контролируемый занос; SHIFT — форсаж.'
+            'РУЛЬ влево/вправо — поворот. ГАЗ — движение вперёд. ТОРМОЗ замедляет машину; после полной остановки удержание включает задний ход. Можно одновременно рулить и нажимать педали. A/D — руль, W — газ, S — тормоз/реверс. SPACE — ручник и контролируемый занос; SHIFT — форсаж.'
           );
+          html = html.replace('aria-label="Джойстик движения"', 'aria-label="Рулевой джойстик"');
+          html = html.replace('<small>КУРС</small>', '<small>РУЛЬ</small>');
           fs.writeFileSync(htmlPath, html);
 
           if (!css.includes('.brake-btn')) css += [
             '',
             '.brake-btn span { color: #e6a18c; }',
             '.brake-btn.pressed { border-color: rgba(235,130,106,.9); background: rgba(135,54,39,.82); }',
+            ''
+          ].join(String.fromCharCode(10));
+          if (!css.includes('grid-template-columns: repeat(3, minmax(0, 1fr))')) css += [
+            '',
+            '@media (max-width: 650px) {',
+            '  .action-dock { gap: 5px; }',
+            '  .action-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }',
+            '  .action-btn { width: auto; min-width: 0; flex: initial; height: 42px; }',
+            '  .volley-btn { min-height: 30px; }',
+            '}',
             ''
           ].join(String.fromCharCode(10));
           fs.writeFileSync(cssPath, css);
