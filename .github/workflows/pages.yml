@@ -228,7 +228,10 @@ jobs:
             && read('web/sw.js').includes("rusthaul-shell-v3")
             && read('web/sw.js').includes("'./src/core/controls.js'")
             && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
-            && read('web/index.html').includes('Цель всего перегона — провести колонну');
+            && read('web/index.html').includes('Цель всего перегона — провести колонну')
+            && source.includes('export function convoyFollowerSlot(')
+            && source.includes('convoyFollowerSlot(unitIds, lead.id, unit.id)')
+            && read('web/src/ui.css').includes('grid-template-columns: minmax(80px, .75fr)');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
 
           fs.mkdirSync('tests', { recursive: true });
@@ -236,7 +239,7 @@ jobs:
             "import test from 'node:test';",
             "import assert from 'node:assert/strict';",
             "import { readFileSync } from 'node:fs';",
-            "import { getDriveControls, applyVehicleTraction, escortFormationTarget } from '../web/src/core/simulation.js';",
+            "import { getDriveControls, applyVehicleTraction, escortFormationTarget, convoyFollowerSlot } from '../web/src/core/simulation.js';",
             '',
             "test('the mobile gas button produces forward throttle without joystick movement', () => {",
             "  assert.deepEqual(getDriveControls({ throttle: true }), { throttle: 1, steering: 0, handbrake: false });",
@@ -279,6 +282,23 @@ jobs:
             "  assert.match(main, /ЦЕЛЬ СЕКТОРА/);",
             "  assert.match(html, /Цель всего перегона — провести колонну/);",
             "  assert.match(html, /доведи конвой до выхода/);",
+            '});',
+            '',
+            "test('convoy formation ranks remain unique when the player switches to any vehicle', () => {",
+            "  const ids = ['rig', 'buggy', 'pickup', 'haul'];",
+            "  for (const activeId of ids) {",
+            "    const ranks = ids.filter(id => id !== activeId).map(id => convoyFollowerSlot(ids, activeId, id));",
+            "    assert.deepEqual(ranks, [1, 2, 3]);",
+            "  }",
+            '});',
+            '',
+            "test('mobile control dock fits narrow screens and keeps every action button reachable', () => {",
+            "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
+            "  const simulation = readFileSync(new URL('../web/src/core/simulation.js', import.meta.url), 'utf8');",
+            "  assert.match(css, /grid-template-columns:\\s*minmax\\(80px,\\s*\\.75fr\\)\\s+minmax\\(0,\\s*1\\.65fr\\)\\s+minmax\\(34px,\\s*\\.34fr\\)/);",
+            "  assert.match(css, /\\.action-btn\\s*\\{[^}]*flex:\\s*1 1 0/);",
+            "  assert.match(css, /\\.volley-btn\\s*\\{[^}]*touch-action:\\s*none/);",
+            "  assert.match(simulation, /convoyFollowerSlot\\(unitIds, lead\\.id, unit\\.id\\)/);",
             '});'
           ].join(String.fromCharCode(10)) + String.fromCharCode(10));
 
@@ -392,27 +412,38 @@ jobs:
             write(simPath, simSource);
           }
 
-          const oldFormation = [
-            '      let targetX = lead.x + Math.cos(lead.angle + Math.PI + (index % 2 ? 0.65 : -0.65)) * (90 + index * 34);',
-            '      let targetY = lead.y + Math.sin(lead.angle + Math.PI + (index % 2 ? 0.65 : -0.65)) * (90 + index * 34);'
-          ].join(String.fromCharCode(10));
-          const newFormation = [
-            '      const escortSlot = escortFormationTarget(lead, index);',
-            '      let targetX = escortSlot.x;',
-            '      let targetY = escortSlot.y;',
-            "      if (state.doctrine === 'escort') {",
-            '        const threat = this.nearestEnemy(lead, 620);',
-            '        if (threat) {',
-            '          const side = index % 2 ? 1 : -1;',
-            '          const angle = Math.atan2(threat.y - lead.y, threat.x - lead.x);',
-            '          targetX = threat.x - Math.cos(angle) * 110 - Math.sin(angle) * side * 72;',
-            '          targetY = threat.y - Math.sin(angle) * 110 + Math.cos(angle) * side * 72;',
-            '        }',
-            '      }'
-          ].join(String.fromCharCode(10));
-          if (!simSource.includes('const escortSlot = escortFormationTarget(lead, index);')) {
-            if (!simSource.includes(oldFormation)) throw new Error('Escort formation patch anchor not found.');
-            simSource = simSource.replace(oldFormation, newFormation);
+          if (!simSource.includes('export function convoyFollowerSlot(')) {
+            simSource += [
+              '',
+              'export function convoyFollowerSlot(unitIds, activeId, followerId) {',
+              '  const followers = unitIds.filter(id => id !== activeId);',
+              '  const rank = followers.indexOf(followerId);',
+              '  return rank < 0 ? 0 : rank + 1;',
+              '}',
+              ''
+            ].join(String.fromCharCode(10));
+            write(simPath, simSource);
+          }
+
+          const alliesStart = simSource.indexOf('  updateAllies(dt) {');
+          const alliesEnd = simSource.indexOf(String.fromCharCode(10) + '  updateAiRope(unit, rope, dt) {', alliesStart);
+          if (alliesStart < 0 || alliesEnd < 0) throw new Error('Could not locate convoy AI method boundaries.');
+          let alliesBlock = simSource.slice(alliesStart, alliesEnd);
+          if (!alliesBlock.includes('convoyFollowerSlot(unitIds, lead.id, unit.id)')) {
+            if (!alliesBlock.includes('const units = aliveUnits(state);')) throw new Error('Convoy roster anchor not found.');
+            alliesBlock = alliesBlock.replace(
+              'const units = aliveUnits(state);',
+              'const units = aliveUnits(state);\\n    const unitIds = units.map(item => item.id);'
+            );
+            alliesBlock = alliesBlock.replace(
+              '      let rope =',
+              '      const followerSlot = convoyFollowerSlot(unitIds, lead.id, unit.id);\\n      let rope ='
+            );
+            alliesBlock = alliesBlock.replaceAll('escortFormationTarget(lead, index)', 'escortFormationTarget(lead, followerSlot)');
+            alliesBlock = alliesBlock.replaceAll('index % 2', 'followerSlot % 2');
+            alliesBlock = alliesBlock.replaceAll('index *', 'followerSlot *');
+            if (!alliesBlock.includes('convoyFollowerSlot(unitIds, lead.id, unit.id)')) throw new Error('Convoy AI rank assignment was not applied.');
+            simSource = simSource.slice(0, alliesStart) + alliesBlock + simSource.slice(alliesEnd);
             write(simPath, simSource);
           }
 
@@ -467,8 +498,33 @@ jobs:
             '.action-btn { width: 59px;',
             '.action-btn { touch-action: none; user-select: none; -webkit-user-select: none; width: 59px;'
           );
+          if (!css.includes('grid-template-columns: minmax(80px, .75fr)')) {
+            css += [
+              '',
+              '@media (max-width: 650px) {',
+              '  .touch-controls { display: grid; grid-template-columns: minmax(80px, .75fr) minmax(0, 1.65fr) minmax(34px, .34fr); column-gap: 5px; padding-inline: 6px; justify-content: stretch; align-items: end; }',
+              '  .stick-zone { width: 100%; min-width: 0; }',
+              '  .stick-ring { width: min(93px, 100%); height: auto; aspect-ratio: 1; }',
+              '  .action-dock { width: 100%; min-width: 0; }',
+              '  .action-row { gap: 3px; }',
+              '  .action-btn { width: auto; min-width: 0; flex: 1 1 0; height: 47px; }',
+              '  .volley-btn { width: 100%; min-width: 0; touch-action: none; }',
+              '  .quick-actions { width: 100%; min-width: 0; }',
+              '  .small-action { width: 100%; min-width: 0; }',
+              '}',
+              '@media (max-width: 380px) {',
+              '  .stick-ring { width: min(82px, 100%); }',
+              '  .stick-knob { width: 36px; height: 36px; }',
+              '  .action-btn { height: 43px; }',
+              '  .action-btn small { font-size: 6px; letter-spacing: .04em; }',
+              '  .quick-actions { gap: 4px; }',
+              '  .small-action { height: 38px; }',
+              '}',
+              ''
+            ].join(String.fromCharCode(10));
+          }
           write(cssPath, css);
-          console.log('Applied: real gas pedal, reverse, steering traction, handbrake and flanking escort AI.');
+          console.log('Applied: gas, traction, unique convoy ranks, narrow-screen controls and campaign guidance.');
           NODE
 
           npm test
