@@ -435,7 +435,7 @@ jobs:
           const swPath = 'web/sw.js';
           let sw = read(swPath);
           sw = sw.replace("const CACHE_NAME = 'rusthaul-shell-v2';", "const CACHE_NAME = 'rusthaul-shell-v3';");
-          sw = sw.replace("  './src/core/simulation.js',", "  './src/core/simulation.js',\\n  './src/core/controls.js',");
+          sw = sw.replace("  './src/core/simulation.js',", "  './src/core/simulation.js'," + String.fromCharCode(10) + "  './src/core/controls.js',");
           if (!sw.includes("rusthaul-shell-v3") || !sw.includes("'./src/core/controls.js'")) {
             throw new Error('Offline shell cache did not include the new controls module.');
           }
