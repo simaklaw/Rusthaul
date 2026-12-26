@@ -504,7 +504,7 @@ jobs:
           const resetEnd = main.indexOf(String.fromCharCode(10) + '}', resetStart);
           if (resetStart < 0 || resetEnd < 0) throw new Error('Could not locate resetInput() boundaries.');
           let resetBlock = main.slice(resetStart, resetEnd);
-          resetBlock = resetBlock.replace(/\\n  input\\.throttle = false;/g, '');
+          resetBlock = resetBlock.split(String.fromCharCode(10)).filter(line => line.trim() !== 'input.throttle = false;').join(String.fromCharCode(10));
           resetBlock = resetBlock.replace('  input.moveY = 0;', '  input.moveY = 0;' + String.fromCharCode(10) + '  input.throttle = false;');
           main = main.slice(0, resetStart) + resetBlock + main.slice(resetEnd);
           main = main.replace("bindHold('boostBtn', 'boost');", "bindHold('boostBtn', 'throttle');");
