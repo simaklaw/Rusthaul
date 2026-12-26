@@ -67,7 +67,7 @@ jobs:
           echo "=== PACKAGE SCRIPTS ==="
           node -e "const p=require('./$ROOT/package.json'); console.log(JSON.stringify(p.scripts,null,2))"
           echo "=== RENDERER SOURCE ==="
-          sed -n '1,260p' "$ROOT/web/src/ui/renderer.js"
+          sed -n '1,700p' "$ROOT/web/src/ui/renderer.js"
           echo "=== MAIN INPUT SOURCE ==="
           sed -n '1,470p' "$ROOT/web/src/main.js"
           echo "=== MOVEMENT SOURCE ==="
@@ -75,7 +75,7 @@ jobs:
           echo "=== VEHICLE CONFIG ==="
           sed -n '1,90p' "$ROOT/web/src/core/config.js"
           echo "=== JOYSTICK CSS ==="
-          sed -n '72,100p' "$ROOT/web/src/ui.css"
+          sed -n '1,180p' "$ROOT/web/src/ui.css"
 
       - name: Install dependencies and run checks
         shell: bash
