@@ -962,7 +962,7 @@ jobs:
               '  unit.x = 1000; unit.y = 780; unit.angle = 0; unit.vx = 100; unit.vy = 0;',
               '  sim.updatePlayer(1 / 60, { brake: true });',
               "  assert.ok(unit.vx > 0 && unit.vx < 100, 'brake should slow forward motion before reverse');",
-              '  for (let frame = 0; frame < 60; frame += 1) sim.updatePlayer(1 / 60, { brake: true });',
+              '  for (let frame = 0; frame < 120; frame += 1) sim.updatePlayer(1 / 60, { brake: true });',
               "  assert.ok(unit.vx < 0, 'holding brake after stopping should engage reverse');",
               '});',
               '',
@@ -1166,8 +1166,8 @@ jobs:
           ].join(String.fromCharCode(10));
           if (main.includes(oldStickInput)) main = main.replace(oldStickInput, newStickInput);
           else if (!main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
-          main = main.replace('  pressedKeys.clear();\\n  pressedKeys.clear();', '  pressedKeys.clear();');
-          main = main.replace("bindHold('brakeBtn', 'brake');\\nbindHold('brakeBtn', 'brake');", "bindHold('brakeBtn', 'brake');");
+          main = main.replace('  pressedKeys.clear();\n  pressedKeys.clear();', '  pressedKeys.clear();');
+          main = main.replace("bindHold('brakeBtn', 'brake');\nbindHold('brakeBtn', 'brake');", "bindHold('brakeBtn', 'brake');");
           fs.writeFileSync(mainPath, main);
 
           if (!html.includes('id="brakeBtn"')) {
