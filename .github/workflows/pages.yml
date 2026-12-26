@@ -1003,6 +1003,18 @@ jobs:
               ''
             ].join(String.fromCharCode(10));
           }
+          if (!mobileTests.includes('brake button is bound exactly once and reset input clears keyboard state exactly once')) {
+            mobileTests += [
+              '',
+              "test('brake button is bound exactly once and reset input clears keyboard state exactly once', () => {",
+              "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+              "  assert.equal(main.split(\"bindHold('brakeBtn', 'brake')\").length - 1, 1);",
+              "  const reset = main.match(/function resetInput\\(\\) \\{([^}]*)\\}/)?.[1] ?? '';",
+              "  assert.equal(reset.split('pressedKeys.clear()').length - 1, 1);",
+              '});',
+              ''
+            ].join(String.fromCharCode(10));
+          }
           if (!mobileTests.includes('steering stick is horizontal only and cannot silently accelerate')) {
             mobileTests += [
               '',
@@ -1166,8 +1178,8 @@ jobs:
           ].join(String.fromCharCode(10));
           if (main.includes(oldStickInput)) main = main.replace(oldStickInput, newStickInput);
           else if (!main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
-          main = main.replace('  pressedKeys.clear();\n  pressedKeys.clear();', '  pressedKeys.clear();');
-          main = main.replace("bindHold('brakeBtn', 'brake');\nbindHold('brakeBtn', 'brake');", "bindHold('brakeBtn', 'brake');");
+          while (main.includes('  pressedKeys.clear();\n  pressedKeys.clear();')) main = main.replace('  pressedKeys.clear();\n  pressedKeys.clear();', '  pressedKeys.clear();');
+          while (main.includes("bindHold('brakeBtn', 'brake');\nbindHold('brakeBtn', 'brake');")) main = main.replace("bindHold('brakeBtn', 'brake');\nbindHold('brakeBtn', 'brake');", "bindHold('brakeBtn', 'brake');");
           fs.writeFileSync(mainPath, main);
 
           if (!html.includes('id="brakeBtn"')) {
