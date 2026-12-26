@@ -787,6 +787,89 @@ jobs:
           npm test
           npm run check
 
+      - name: Correct touch steering reset and vehicle grip
+        id: steeringfix
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          const mainPath = 'web/src/main.js';
+          const mobileTest = 'tests/mobile-controls.test.mjs';
+          const drivingTest = 'tests/driving-controls.test.mjs';
+          let sim = fs.readFileSync(simPath, 'utf8');
+          let main = fs.readFileSync(mainPath, 'utf8');
+          let mobile = fs.readFileSync(mobileTest, 'utf8');
+          let driving = fs.readFileSync(drivingTest, 'utf8');
+          const newDrag = 'return Math.pow(drifting ? 0.994 : 0.9975, Math.max(0, dt) * 60);';
+          const newGrip = 'const grip = Math.pow(drifting ? 0.72 : 0.0015, Math.max(0, dt));';
+          const centered = "style.transform = 'translate(-50%, -50%)';";
+          const alreadyPatched = sim.includes(newDrag) && sim.includes(newGrip)
+            && main.includes("knob.style.transform = 'translate(-50%, -50%)';")
+            && main.includes(" $('stickKnob').style.transform = 'translate(-50%, -50%)';");
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
+
+          if (!mobile.includes('touch joystick returns exactly to its visual center')) {
+            mobile += [
+              '',
+              "test('touch joystick returns exactly to its visual center', () => {",
+              "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+              "  assert.match(main, /knob\.style\.transform = 'translate\(-50%, -50%\)'/);",
+              "  assert.match(main, /\$\('stickKnob'\)\.style\.transform = 'translate\(-50%, -50%\)'/);",
+              '});',
+              ''
+            ].join(String.fromCharCode(10));
+          }
+          mobile = mobile.replace('assert.equal(driveDrag(1 / 60, false), 0.985);', 'assert.equal(driveDrag(1 / 60, false), 0.9975);');
+          mobile = mobile.replace('assert.equal(driveDrag(1 / 60, true), 0.992);', 'assert.equal(driveDrag(1 / 60, true), 0.994);');
+          if (!driving.includes('normal tyres quickly remove sideways velocity')) {
+            driving += [
+              '',
+              "test('normal tyres quickly remove sideways velocity', () => {",
+              '  const result = applyVehicleTraction(0, 100, 0, 1, false);',
+              '  assert.ok(Math.abs(result.vy) < 0.2);',
+              '});',
+              ''
+            ].join(String.fromCharCode(10));
+          }
+          fs.writeFileSync(mobileTest, mobile);
+          fs.writeFileSync(drivingTest, driving);
+
+          if (!alreadyPatched) {
+            let red = false;
+            try {
+              cp.execFileSync(process.execPath, ['--test', mobileTest, drivingTest], { stdio: 'pipe' });
+            } catch (error) {
+              red = true;
+              console.log('Expected RED reproduced: joystick reset leaves the knob off-center and normal grip is too weak.');
+            }
+            if (!red) throw new Error('Steering regression tests unexpectedly passed before the fix.');
+          }
+
+          if (!sim.includes('return Math.pow(drifting ? 0.992 : 0.985, Math.max(0, dt) * 60);') && !sim.includes(newDrag)) {
+            throw new Error('Could not locate current vehicle drag coefficients.');
+          }
+          sim = sim.replace('return Math.pow(drifting ? 0.992 : 0.985, Math.max(0, dt) * 60);', newDrag);
+          if (!sim.includes('const grip = Math.pow(drifting ? 0.72 : 0.012, Math.max(0, dt));') && !sim.includes(newGrip)) {
+            throw new Error('Could not locate current tyre grip coefficients.');
+          }
+          sim = sim.replace('const grip = Math.pow(drifting ? 0.72 : 0.012, Math.max(0, dt));', newGrip);
+          fs.writeFileSync(simPath, sim);
+
+          main = main.replace("$('stickKnob').style.transform = 'translate(0,0)';", "$('stickKnob').style.transform = 'translate(-50%, -50%)';");
+          main = main.replace("  $('stickKnob').style.transform = 'translate(0,0)';", "  $('stickKnob').style.transform = 'translate(-50%, -50%)';");
+          main = main.replace("  knob.style.transform = 'translate(0,0)';", "  knob.style.transform = 'translate(-50%, -50%)';");
+          fs.writeFileSync(mainPath, main);
+          NODE
+          node --test tests/mobile-controls.test.mjs tests/driving-controls.test.mjs
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -812,10 +895,13 @@ jobs:
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           grep -q "threat.y - escortAnchor.y" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "escort threat approach is calculated from the protected truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
+          grep -q "0.9975" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "0.0015" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "touch joystick returns exactly to its visual center" "$VERIFIED_ROOT/tests/mobile-controls.test.mjs"
           echo "Verified source ZIP contains the exact tested driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
