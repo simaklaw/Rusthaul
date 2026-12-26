@@ -248,9 +248,9 @@ jobs:
             "  assert.deepEqual(getDriveControls({ throttle: true }), { throttle: 1, steering: 0, handbrake: false });",
             '});',
             '',
-            "test('the joystick steers and supports forward and reverse independently of the gas button', () => {",
-            "  assert.deepEqual(getDriveControls({ moveX: 0.7, moveY: -0.8 }), { throttle: 0.8, steering: 0.7, handbrake: false });",
-            "  assert.deepEqual(getDriveControls({ moveY: 0.75 }), { throttle: -0.75, steering: 0, handbrake: false });",
+            "test('joystick vertical axis is not an accelerator or reverse control', () => {",
+            "  assert.deepEqual(getDriveControls({ moveX: 0.7, moveY: -0.8 }), { throttle: 0, steering: 0.7, handbrake: false });",
+            "  assert.deepEqual(getDriveControls({ moveY: 0.75 }), { throttle: 0, steering: 0, handbrake: false });",
             '});',
             '',
             "test('handbrake is explicit and separate from normal traction', () => {",
@@ -909,9 +909,9 @@ jobs:
             tests = tests.replace(oldImport, newImport);
           }
           const oldControlTest = [
-            "test('the joystick steers and supports forward and reverse independently of the gas button', () => {",
-            "  assert.deepEqual(getDriveControls({ moveX: 0.7, moveY: -0.8 }), { throttle: 0.8, steering: 0.7, handbrake: false });",
-            "  assert.deepEqual(getDriveControls({ moveY: 0.75 }), { throttle: -0.75, steering: 0, handbrake: false });",
+            "test('joystick vertical axis is not an accelerator or reverse control', () => {",
+            "  assert.deepEqual(getDriveControls({ moveX: 0.7, moveY: -0.8 }), { throttle: 0, steering: 0.7, handbrake: false });",
+            "  assert.deepEqual(getDriveControls({ moveY: 0.75 }), { throttle: 0, steering: 0, handbrake: false });",
             "});"
           ].join(String.fromCharCode(10));
           const newControlTests = [
