@@ -225,7 +225,7 @@ jobs:
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
             && read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')")
-            && read('web/sw.js').includes("rusthaul-shell-v3")
+            && read('web/sw.js').includes("rusthaul-shell-v4")
             && read('web/sw.js').includes("'./src/core/controls.js'")
             && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
             && read('web/index.html').includes('Цель всего перегона — провести колонну')
@@ -275,7 +275,7 @@ jobs:
             '',
             "test('offline app shell caches the new controls module and invalidates the old cache', () => {",
             "  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');",
-            "  assert.match(sw, /rusthaul-shell-v3/);",
+            "  assert.match(sw, /rusthaul-shell-v4/);",
             "  assert.match(sw, /\\.\\/src\\/core\\/controls\\.js/);",
             '});',
             '',
@@ -608,10 +608,18 @@ jobs:
 
           const swPath = 'web/sw.js';
           let sw = read(swPath);
-          sw = sw.replace("const CACHE_NAME = 'rusthaul-shell-v2';", "const CACHE_NAME = 'rusthaul-shell-v3';");
-          sw = sw.replace("  './src/core/simulation.js',", "  './src/core/simulation.js'," + String.fromCharCode(10) + "  './src/core/controls.js',");
-          if (!sw.includes("rusthaul-shell-v3") || !sw.includes("'./src/core/controls.js'")) {
-            throw new Error('Offline shell cache did not include the new controls module.');
+          const newline = String.fromCharCode(10);
+          const swLines = sw.split(newline).filter(line => line.trim() !== "'./src/core/controls.js',");
+          const cacheLineIndex = swLines.findIndex(line => line.startsWith('const CACHE_NAME ='));
+          if (cacheLineIndex < 0) throw new Error('Service worker cache version line is missing.');
+          swLines[cacheLineIndex] = "const CACHE_NAME = 'rusthaul-shell-v4';";
+          sw = swLines.join(newline);
+          const simulationEntry = "  './src/core/simulation.js',";
+          if (!sw.includes(simulationEntry)) throw new Error('Service worker simulation cache entry is missing.');
+          sw = sw.replace(simulationEntry, simulationEntry + newline + "  './src/core/controls.js',");
+          const controlsEntries = sw.split(newline).filter(line => line.trim() === "'./src/core/controls.js',").length;
+          if (!sw.includes("rusthaul-shell-v4") || controlsEntries !== 1) {
+            throw new Error('Offline shell cache must use v4 and include exactly one controls module entry.');
           }
           write(swPath, sw);
 
@@ -680,7 +688,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v3" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v4" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           echo "Verified source ZIP contains the exact tested driving, mission, and offline-cache changes."
 
