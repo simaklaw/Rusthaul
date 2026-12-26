@@ -1009,7 +1009,7 @@ jobs:
             'const input = { moveX: 0, moveY: 0, throttle: false, brake: false, boost: false, drift: false, volleyHeld: false };'
           );
           main = main.replace('  input.throttle = false;\n  input.boost = false;', '  input.throttle = false;\n  input.brake = false;\n  input.boost = false;');
-          main = main.replace("  input.brake = false;\\n  input.boost = false;", "  input.brake = false;\\n  input.boost = false;\\n  pressedKeys.clear();");
+          main = main.replace("  input.brake = false;\n  input.boost = false;", "  input.brake = false;\n  input.boost = false;\n  pressedKeys.clear();");
           main = main.replace("bindHold('boostBtn', 'throttle');", "bindHold('boostBtn', 'throttle');\nbindHold('brakeBtn', 'brake');");
           const oldKeyMap = [
             'const keyMap = new Map([',
