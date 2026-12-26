@@ -55,6 +55,144 @@ jobs:
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Project root: $PROJECT_DIR"
 
+
+      - name: Apply tested mobile gameplay fixes
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const read = p => fs.readFileSync(p, 'utf8');
+          const write = (p, s) => fs.writeFileSync(p, s);
+          function replaceRequired(file, before, after) {
+            const source = read(file);
+            if (source.includes(after)) return;
+            if (!source.includes(before)) throw new Error('Patch anchor not found in ' + file + ': ' + before.slice(0, 100));
+            write(file, source.replace(before, after));
+          }
+
+          // RED: add regression coverage first and prove it fails against the uploaded source.
+          fs.mkdirSync('tests', { recursive: true });
+          const testFile = [
+            "import test from 'node:test';",
+            "import assert from 'node:assert/strict';",
+            "import { clampStickOffset } from '../web/src/core/controls.js';",
+            "import { driveDrag } from '../web/src/core/simulation.js';",
+            "import { readFileSync } from 'node:fs';",
+            '',
+            "test('joystick knob remains inside the ring, including diagonal input', () => {",
+            '  const result = clampStickOffset(1000, 1000, 116, 116, 47, 47);',
+            '  assert.ok(Math.hypot(result.x, result.y) <= result.max + 1e-9);',
+            '  assert.equal(result.max, 32.5);',
+            '});',
+            '',
+            "test('joystick offset has no overflow on compact screens', () => {",
+            '  const result = clampStickOffset(-1000, 0, 106, 106, 39, 39);',
+            '  assert.equal(result.x, -30.5);',
+            '  assert.equal(result.y, 0);',
+            '});',
+            '',
+            "test('normal drive keeps momentum instead of losing 9 percent every frame', () => {",
+            '  assert.equal(driveDrag(1 / 60, false), 0.985);',
+            '});',
+            '',
+            "test('drift keeps slightly more momentum than normal driving', () => {",
+            '  assert.equal(driveDrag(1 / 60, true), 0.992);',
+            '});',
+            '',
+            "test('renderer avoids the desynchronized canvas path that can glitch on mobile GPUs', () => {",
+            "  const renderer = readFileSync(new URL('../web/src/ui/renderer.js', import.meta.url), 'utf8');",
+            "  assert.doesNotMatch(renderer, /desynchronized\\s*:\\s*true/);",
+            '});'
+          ].join('\n');
+          write('tests/mobile-controls.test.mjs', testFile);
+          let red;
+          try {
+            require('node:child_process').execFileSync(process.execPath, ['--test', 'tests/mobile-controls.test.mjs'], { stdio: 'pipe' });
+            red = false;
+          } catch (error) {
+            red = true;
+            console.log('Expected RED reproduction confirmed before implementation.');
+            console.log(String(error.stdout || '').slice(-1800));
+          }
+          if (!red) throw new Error('Regression tests unexpectedly passed before the fixes.');
+
+          // GREEN: bounded joystick math is shared by the actual touch handler and tests.
+          write('web/src/core/controls.js', [
+            'export function clampStickOffset(dx, dy, ringWidth, ringHeight, knobWidth, knobHeight) {',
+            '  const radius = Math.max(0, Math.min(ringWidth, ringHeight) / 2 - Math.max(knobWidth, knobHeight) / 2 - 2);',
+            '  const length = Math.hypot(dx, dy);',
+            '  const scale = length > radius && length > 0 ? radius / length : 1;',
+            '  return { x: dx * scale, y: dy * scale, max: radius };',
+            '}'
+          ].join('\n') + '\n');
+
+          const simulation = 'web/src/core/simulation.js';
+          replaceRequired(simulation,
+            '    const drag = Math.pow(input.drift ? 0.982 : 0.91, dt * 60);',
+            '    const drag = driveDrag(dt, Boolean(input.drift));');
+          let simSource = read(simulation);
+          if (!simSource.includes('export function driveDrag(')) {
+            simSource += [
+              '',
+              'export function driveDrag(dt, drifting = false) {',
+              '  return Math.pow(drifting ? 0.992 : 0.985, Math.max(0, dt) * 60);',
+              '}',
+              ''
+            ].join('\n');
+            write(simulation, simSource);
+          }
+
+          const main = 'web/src/main.js';
+          replaceRequired(main,
+            "import { GameSimulation, dailySeed } from './core/simulation.js';",
+            "import { GameSimulation, dailySeed } from './core/simulation.js';\nimport { clampStickOffset } from './core/controls.js';");
+          const oldStick = [
+            '  const max = rect.width * 0.38;',
+            '  let dx = event.clientX - centerX;',
+            '  let dy = event.clientY - centerY;',
+            '  const len = Math.hypot(dx, dy);',
+            '  if (len > max) { dx *= max / len; dy *= max / len; }',
+            '  input.moveX = dx / max;',
+            '  input.moveY = dy / max;',
+            '  $(\'stickKnob\').style.transform = `translate(${dx}px, ${dy}px)`;'
+          ].join('\n');
+          const newStick = [
+            '  const knob = $(\'stickKnob\');',
+            '  const bounded = clampStickOffset(',
+            '    event.clientX - centerX, event.clientY - centerY,',
+            '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
+            '  );',
+            '  const { x: dx, y: dy, max } = bounded;',
+            '  input.moveX = max > 0 ? dx / max : 0;',
+            '  input.moveY = max > 0 ? dy / max : 0;',
+            '  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;'
+          ].join('\n');
+          replaceRequired(main, oldStick, newStick);
+
+          const renderer = 'web/src/ui/renderer.js';
+          replaceRequired(renderer,
+            "canvas.getContext('2d', { alpha: false, desynchronized: true })",
+            "canvas.getContext('2d', { alpha: false })");
+
+          const css = 'web/src/ui.css';
+          replaceRequired(css,
+            '.touch-controls { height: 160px; padding-inline: 8px; }.stick-zone { width: 125px; height: 136px; }.stick-ring { width: 106px; height: 106px; }',
+            '.touch-controls { height: 160px; padding-inline: 8px; }.stick-zone { width: 125px; height: 136px; }.stick-ring { width: 106px; height: 106px; }.stick-knob { width: 39px; height: 39px; }');
+
+          console.log('Applied: canvas compatibility, frame-rate drag, bounded joystick and centered knob.');
+          NODE
+
+          cd "$PROJECT_ROOT"
+          npm test
+          npm run check
+          cd ..
+          zip -qr "$RUNNER_TEMP/rusthaul-convoy-patched.zip" "$(basename "$PROJECT_ROOT")"
+
       - name: Diagnose game source files
         shell: bash
         run: |
@@ -89,6 +227,14 @@ jobs:
           fi
           npm test
           npm run check
+
+
+      - name: Upload patched project source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: rusthaul-convoy-patched-source
+          path: ${{ runner.temp }}/rusthaul-convoy-patched.zip
+          retention-days: 7
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
