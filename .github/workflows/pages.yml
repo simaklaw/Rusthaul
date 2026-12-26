@@ -231,7 +231,10 @@ jobs:
             && read('web/index.html').includes('Цель всего перегона — провести колонну')
             && source.includes('export function convoyFollowerSlot(')
             && source.includes('convoyFollowerSlot(unitIds, lead.id, unit.id)')
-            && read('web/src/ui.css').includes('grid-template-columns: minmax(80px, .75fr)');
+            && read('web/src/ui.css').includes('grid-template-columns: minmax(80px, .75fr)')
+            && read('web/src/main.js').includes('РЯДОМ НЕТ ГРУЗА ДЛЯ ТРОСА. ПОДЪЕДЬ БЛИЖЕ.')
+            && read('web/src/main.js').includes("$('swapBtn').disabled = aliveUnitsCount < 2;")
+            && source.includes('if (fired === 0)');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
 
           fs.mkdirSync('tests', { recursive: true });
@@ -299,6 +302,21 @@ jobs:
             "  assert.match(css, /\\.action-btn\\s*\\{[^}]*flex:\\s*1 1 0/);",
             "  assert.match(css, /\\.volley-btn\\s*\\{[^}]*touch-action:\\s*none/);",
             "  assert.match(simulation, /convoyFollowerSlot\\(unitIds, lead\\.id, unit\\.id\\)/);",
+            '});',
+            '',
+            "test('every bottom button has a live interaction binding', () => {",
+            "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+            "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+            "  const ids = ['towBtn', 'boostBtn', 'driftBtn', 'doctrineBtn', 'volleyBtn', 'swapBtn', 'shopBtn'];",
+            "  for (const id of ids) assert.ok(html.includes('id=\\"' + id + '\\"'), id + ' is missing from the control bar');",
+            "  const bindings = [\"bindHold('boostBtn', 'throttle')\", \"bindHold('driftBtn', 'drift')\", \"bindHold('volleyBtn', 'volleyHeld')\", \"$('towBtn').addEventListener('click'\", \"$('doctrineBtn').addEventListener('click'\", \"$('swapBtn').addEventListener('click'\", \"$('shopBtn').addEventListener('click'\"] ;",
+            "  for (const binding of bindings) assert.ok(main.includes(binding), binding + ' is not connected');",
+            '});',
+            '',
+            "test('resetInput clears the gas hold exactly once', () => {",
+            "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+            "  const reset = main.match(/function resetInput\\(\\) \\{([^}]*)\\}/)?.[1] ?? '';",
+            "  assert.equal((reset.match(/input\\.throttle = false;/g) ?? []).length, 1);",
             '});'
           ].join(String.fromCharCode(10)) + String.fromCharCode(10));
 
@@ -481,6 +499,24 @@ jobs:
           const newDriveScenario = 'const drive = { moveX: 1, moveY: 0, throttle: true, boost: false, drift: false, volleyHeld: false };';
           if (coreTests.includes(oldDriveScenario)) coreTests = coreTests.replace(oldDriveScenario, newDriveScenario);
           else if (!coreTests.includes(newDriveScenario)) throw new Error('Volley driving regression test no longer matches the gas-pedal control contract.');
+          const noTargetVolleyTest = [
+            '',
+            "test('convoy volley without a target does not consume its cooldown', () => {",
+            "  const sim = new GameSimulation({ seed: 130 });",
+            "  sim.startRun();",
+            "  sim.state.enemies = [];",
+            "  sim.state.fort = null;",
+            "  sim.state.generators = [];",
+            "  sim.state.gate.open = true;",
+            "  sim.state.volleyCharge = 1;",
+            "  assert.equal(sim.releaseVolley(), false);",
+            "  assert.equal(sim.state.volleyCharge, 0);",
+            "  assert.equal(sim.state.volleyCooldown, 0);",
+            "});"
+          ].join(String.fromCharCode(10));
+          if (!coreTests.includes('convoy volley without a target does not consume its cooldown')) {
+            coreTests += noTargetVolleyTest + String.fromCharCode(10);
+          }
           write(coreTestsPath, coreTests);
 
           const swPath = 'web/sw.js';
