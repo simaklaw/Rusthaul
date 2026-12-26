@@ -985,6 +985,18 @@ jobs:
               ''
             ].join(String.fromCharCode(10));
           }
+          if (!mobileTests.includes('steering stick is horizontal only and cannot silently accelerate')) {
+            mobileTests += [
+              '',
+              "test('steering stick is horizontal only and cannot silently accelerate', () => {",
+              "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+              "  assert.ok(main.includes('event.clientX - centerX, 0,'));",
+              "  assert.ok(main.includes('input.moveY = 0;'));",
+              "  assert.ok(main.includes('), -50%)'));",
+              '});',
+              ''
+            ].join(String.fromCharCode(10));
+          }
           fs.writeFileSync(mobileTestPath, mobileTests);
 
           if (!alreadyPatched) {
@@ -1100,6 +1112,28 @@ jobs:
           ].join(String.fromCharCode(10));
           if (main.includes(oldKeyboardMove)) main = main.replace(oldKeyboardMove, newKeyboardMove);
           else if (!main.includes("input.brake = brake;")) throw new Error('Could not locate keyboard movement reducer.');
+          const oldStickInput = [
+            '  const bounded = clampStickOffset(',
+            '    event.clientX - centerX, event.clientY - centerY,',
+            '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
+            '  );',
+            '  const { x: dx, y: dy, max } = bounded;',
+            '  input.moveX = max > 0 ? dx / max : 0;',
+            '  input.moveY = max > 0 ? dy / max : 0;',
+            '  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;'
+          ].join(String.fromCharCode(10));
+          const newStickInput = [
+            '  const bounded = clampStickOffset(',
+            '    event.clientX - centerX, 0,',
+            '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
+            '  );',
+            '  const { x: dx, max } = bounded;',
+            '  input.moveX = max > 0 ? dx / max : 0;',
+            '  input.moveY = 0;',
+            '  knob.style.transform = `translate(calc(-50% + ${dx}px), -50%)`;'
+          ].join(String.fromCharCode(10));
+          if (main.includes(oldStickInput)) main = main.replace(oldStickInput, newStickInput);
+          else if (!main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
           fs.writeFileSync(mainPath, main);
 
           html = html.replace(
