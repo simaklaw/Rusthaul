@@ -433,11 +433,11 @@ jobs:
             if (!alliesBlock.includes('const units = aliveUnits(state);')) throw new Error('Convoy roster anchor not found.');
             alliesBlock = alliesBlock.replace(
               'const units = aliveUnits(state);',
-              'const units = aliveUnits(state);\\n    const unitIds = units.map(item => item.id);'
+              'const units = aliveUnits(state);' + String.fromCharCode(10) + '    const unitIds = units.map(item => item.id);'
             );
             alliesBlock = alliesBlock.replace(
               '      let rope =',
-              '      const followerSlot = convoyFollowerSlot(unitIds, lead.id, unit.id);\\n      let rope ='
+              '      const followerSlot = convoyFollowerSlot(unitIds, lead.id, unit.id);' + String.fromCharCode(10) + '      let rope ='
             );
             alliesBlock = alliesBlock.replaceAll('escortFormationTarget(lead, index)', 'escortFormationTarget(lead, followerSlot)');
             alliesBlock = alliesBlock.replaceAll('index % 2', 'followerSlot % 2');
