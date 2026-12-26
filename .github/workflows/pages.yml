@@ -222,13 +222,16 @@ jobs:
           const alreadyPatched = source.includes('export function getDriveControls(')
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
-            && read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')");
+            && read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')")
+            && read('web/sw.js').includes("rusthaul-shell-v3")
+            && read('web/sw.js').includes("'./src/core/controls.js'");
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
 
           fs.mkdirSync('tests', { recursive: true });
           write('tests/driving-controls.test.mjs', [
             "import test from 'node:test';",
             "import assert from 'node:assert/strict';",
+            "import { readFileSync } from 'node:fs';",
             "import { getDriveControls, applyVehicleTraction, escortFormationTarget } from '../web/src/core/simulation.js';",
             '',
             "test('the mobile gas button produces forward throttle without joystick movement', () => {",
@@ -258,6 +261,12 @@ jobs:
             '  const slot = escortFormationTarget({ x: 100, y: 100, angle: 0 }, 1);',
             '  assert.ok(Math.abs(slot.y - 100) > Math.abs(slot.x - 100));',
             '  assert.notEqual(slot.y, 100);',
+            '});',
+            '',
+            "test('offline app shell caches the new controls module and invalidates the old cache', () => {",
+            "  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');",
+            "  assert.match(sw, /rusthaul-shell-v3/);",
+            "  assert.match(sw, /\\.\\/src\\/core\\/controls\\.js/);",
             '});'
           ].join(String.fromCharCode(10)) + String.fromCharCode(10));
 
@@ -422,6 +431,15 @@ jobs:
           if (coreTests.includes(oldDriveScenario)) coreTests = coreTests.replace(oldDriveScenario, newDriveScenario);
           else if (!coreTests.includes(newDriveScenario)) throw new Error('Volley driving regression test no longer matches the gas-pedal control contract.');
           write(coreTestsPath, coreTests);
+
+          const swPath = 'web/sw.js';
+          let sw = read(swPath);
+          sw = sw.replace("const CACHE_NAME = 'rusthaul-shell-v2';", "const CACHE_NAME = 'rusthaul-shell-v3';");
+          sw = sw.replace("  './src/core/simulation.js',", "  './src/core/simulation.js',\\n  './src/core/controls.js',");
+          if (!sw.includes("rusthaul-shell-v3") || !sw.includes("'./src/core/controls.js'")) {
+            throw new Error('Offline shell cache did not include the new controls module.');
+          }
+          write(swPath, sw);
 
           const cssPath = 'web/src/ui.css';
           let css = read(cssPath);
