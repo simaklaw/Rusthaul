@@ -1010,27 +1010,14 @@ jobs:
             if (!red) throw new Error('Driving control regression tests unexpectedly passed before the fix.');
           }
 
-          const oldGetControls = [
-            'export function getDriveControls(input = {}) {',
-            '  const steering = clamp(Number(input.moveX) || 0, -1, 1);',
-            '  const stickThrottle = clamp(-(Number(input.moveY) || 0), -1, 1);',
-            '  const throttle = Math.abs(stickThrottle) > 0.12 ? stickThrottle : input.throttle ? 1 : 0;',
-            '  return { throttle, steering, handbrake: Boolean(input.drift) };',
-            '}'
-          ].join(String.fromCharCode(10));
-          const newGetControls = [
-            'export function getDriveControls(input = {}) {',
-            '  const steering = clamp(Number(input.moveX) || 0, -1, 1);',
-            '  const throttle = input.brake ? -1 : input.throttle ? 1 : 0;',
-            '  return { throttle, steering, handbrake: Boolean(input.drift) };',
-            '}',
-            '',
-            'export function getSteeringDirection(forwardSpeed) {',
-            '  return Number(forwardSpeed) < -3 ? -1 : 1;',
-            '}'
-          ].join(String.fromCharCode(10));
-          if (sim.includes(oldGetControls)) sim = sim.replace(oldGetControls, newGetControls);
-          else if (!sim.includes('export function getSteeringDirection(forwardSpeed)')) throw new Error('Could not locate current driving control mapping.');
+          const controlStart = sim.indexOf('export function getDriveControls(input = {}) {');
+          if (controlStart >= 0 && !sim.includes('export function getSteeringDirection(forwardSpeed)')) {
+            const controlEnd = sim.indexOf(String.fromCharCode(10) + '}', controlStart);
+            if (controlEnd < 0) throw new Error('Could not find the end of getDriveControls.');
+            sim = sim.slice(0, controlStart) + newGetControls + sim.slice(controlEnd + 2);
+          } else if (!sim.includes('export function getSteeringDirection(forwardSpeed)')) {
+            throw new Error('Could not locate the current driving control function.');
+          }
 
           const oldTurn = [
             '    if (Math.abs(steering) > 0.025) {',
