@@ -312,7 +312,7 @@ jobs:
             "test('mobile control dock fits narrow screens and keeps every action button reachable', () => {",
             "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
             "  const simulation = readFileSync(new URL('../web/src/core/simulation.js', import.meta.url), 'utf8');",
-            "  assert.match(css, /grid-template-columns:\\s*minmax\\(112px,\\s*\\.85fr\\)\\s+minmax\\(0,\\s*1\\.65fr\\)\\s+minmax\\(34px,\\s*\\.34fr\\)/);",
+            "  assert.match(css, /grid-template-columns:\\s*minmax\\(112px,\\s*\\.85fr\\)\\s+minmax\\(0,\\s*1fr\\)\\s+42px/);",
             "  assert.match(css, /\\.action-btn\\s*\\{[^}]*flex:\\s*1 1 0/);",
             "  assert.match(css, /\\.volley-btn\\s*\\{[^}]*touch-action:\\s*none/);",
             "  assert.match(simulation, /convoyFollowerSlot\\(unitIds, lead\\.id, unit\\.id\\)/);",
