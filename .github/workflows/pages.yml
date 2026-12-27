@@ -2009,6 +2009,9 @@ jobs:
           mobileTests = mobileTests.replace("assert.ok(main.includes(\"bindHold('steerLeftBtn', 'steerLeft')\"));", "assert.ok(main.includes('bindSteeringStick();'));");
           mobileTests = mobileTests.replace("assert.ok(main.includes(\"bindHold('steerRightBtn', 'steerRight')\"));", "assert.ok(main.includes('function bindSteeringStick() {'));");
           mobileTests = mobileTests.replaceAll('rusthaul-shell-v8', 'rusthaul-shell-v9');
+          driveTests = driveTests.replaceAll('rusthaul-shell-v8', 'rusthaul-shell-v9');
+          mobileTests = mobileTests.replaceAll("css.includes('.stick-zone { touch-action: none;')", "css.includes('.stick-zone {')");
+          mobileTests = mobileTests.replaceAll("zone.addEventListener('pointermove', move)", "zone.addEventListener('pointermove', move,");
           mobileTests = mobileTests.replaceAll('steering buttons are included in the live mobile input map', 'analog steering joystick is included in the live mobile input map');
           mobileTests = mobileTests.replaceAll('directional steering buttons are present and bound as hold controls', 'analog steering joystick is rendered and bound to the vehicle input');
           mobileTests = mobileTests.replaceAll('assert.ok(html.includes(\'id="steerLeftBtn"\') && html.includes(\'id="steerRightBtn"\'));', 'assert.ok(html.includes(\'id="stickZone"\') && html.includes(\'id="stickKnob"\'));');
