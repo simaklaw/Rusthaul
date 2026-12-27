@@ -1261,6 +1261,8 @@ jobs:
           let sw = fs.readFileSync(swPath, 'utf8');
           let driveTests = fs.readFileSync(driveTestPath, 'utf8');
           let mobileTests = fs.readFileSync(mobileTestPath, 'utf8');
+          driveTests = driveTests.replaceAll('rusthaul-shell-v5', 'rusthaul-shell-v6');
+          mobileTests = mobileTests.replaceAll('rusthaul-shell-v5', 'rusthaul-shell-v6');
           const nl = String.fromCharCode(10);
           const alreadyPatched = sim.includes("input.steerRight ? 1 : 0")
             && main.includes("bindHold('steerLeftBtn', 'steerLeft')")
