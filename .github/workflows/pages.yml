@@ -1638,7 +1638,8 @@ jobs:
             && main.includes("bindDriveHold('brakeBtn', 'brake')")
             && html.includes('drive-btn gas-btn')
             && html.includes('drive-btn brake-btn')
-            && css.includes('.action-dock { position: relative; z-index: 12;');
+            && css.includes('.action-dock { position: relative; z-index: 12;')
+            && read('web/sw.js').includes('rusthaul-shell-v8');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + done + nl);
 
           if (!drivingTests.includes('forward and reverse pedals are dedicated')) {
@@ -1676,6 +1677,27 @@ jobs:
           }
           mobileTests = mobileTests
             .replaceAll("bindHold('brakeBtn', 'brake')", "bindDriveHold('brakeBtn', 'brake')");
+          if (!drivingTests.includes('holding the mobile gas input moves the active vehicle forward')) {
+            drivingTests = drivingTests.replace(
+              "test('the steering joystick controls direction only, never accidental acceleration or reverse', () => {",
+              [
+                "test('holding the mobile gas input moves the active vehicle forward', () => {",
+                "  const sim = new GameSimulation({ seed: 4401 });",
+                "  sim.startRun();",
+                "  const unit = sim.activeUnit();",
+                "  unit.x = 1000; unit.y = 780; unit.angle = 0; unit.vx = 0; unit.vy = 0;",
+                "  for (let frame = 0; frame < 60; frame += 1) sim.updatePlayer(1 / 60, { throttle: true });",
+                "  assert.ok(unit.vx > 20, 'gas must build forward velocity');",
+                "  assert.ok(unit.x > 1000, 'gas must move the vehicle along its heading');",
+                "});",
+                "",
+                "test('the steering joystick controls direction only, never accidental acceleration or reverse', () => {"
+              ].join(nl)
+            );
+          }
+          drivingTests = drivingTests.replaceAll('rusthaul-shell-v7', 'rusthaul-shell-v8');
+          let sw = read('web/sw.js').replaceAll('rusthaul-shell-v7', 'rusthaul-shell-v8');
+          write('web/sw.js', sw);
           write('tests/driving-controls.test.mjs', drivingTests);
           write('tests/mobile-controls.test.mjs', mobileTests);
 
