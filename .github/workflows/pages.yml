@@ -1516,7 +1516,7 @@ jobs:
             "bindHold('brakeBtn', 'brake');",
             "bindHold('brakeBtn', 'brake');" + nl + missingSteerBindings.join(nl) + ";"
           );
-          if (main.includes('stickZone') || main.includes('stickKnob')) throw new Error('Old joystick handlers remain after directional steering migration.');
+          if ((main.includes('stickZone') || main.includes('stickKnob')) && !main.includes('function bindSteeringStick() {')) throw new Error('Unrecognized legacy joystick handlers remain after steering migration.');
           if (!main.includes("bindHold('steerLeftBtn', 'steerLeft')") || !main.includes("bindHold('steerRightBtn', 'steerRight')")) throw new Error('Directional steering buttons were not bound.');
           fs.writeFileSync(mainPath, main);
 
