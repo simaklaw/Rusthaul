@@ -1531,7 +1531,7 @@ jobs:
               "  assert.ok(main.includes(\\"window.addEventListener('pointercancel', release)\\"));",
               "  assert.ok(css.includes('touch-action: none; pointer-events: auto'));",
               "  assert.ok(css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px'));",
-              "  assert.match(css, /\\\\.steer-btn \\\\{[^}]*min-height: 60px/);",
+              "  assert.ok(css.includes('.steer-btn { min-width: 0; min-height: 60px;'));",
               '});',
               ''
             ].join(nl);
