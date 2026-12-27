@@ -904,7 +904,10 @@ jobs:
           let tests = fs.readFileSync(testPath, 'utf8');
           let mobileTests = fs.readFileSync(mobileTestPath, 'utf8');
 
-          const alreadyPatched = sim.includes('export function getSteeringDirection(forwardSpeed)')
+          const directionalControlsPatched = main.includes("bindHold('steerLeftBtn', 'steerLeft')")
+            && main.includes("bindHold('steerRightBtn', 'steerRight')")
+            && html.includes('id="steerLeftBtn"') && html.includes('id="steerRightBtn"');
+          const alreadyPatched = directionalControlsPatched || (sim.includes('export function getSteeringDirection(forwardSpeed)')
             && sim.includes('const throttle = input.brake ? -1 : input.throttle ? 1 : 0;')
             && main.includes("bindHold('brakeBtn', 'brake')")
             && html.includes('id="brakeBtn"')
@@ -912,7 +915,7 @@ jobs:
             && main.includes('pressedKeys.clear();')
             && sw.includes('rusthaul-shell-v5')
             && css.includes('grid-template-columns: repeat(3, minmax(0, 1fr))')
-            && html.includes('aria-label="Рулевой джойстик"');
+            && html.includes('aria-label="Рулевой джойстик"'));
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
 
           const oldImport = "GameSimulation, getDriveControls, applyVehicleTraction, escortFormationTarget, convoyFollowerSlot";
@@ -1039,7 +1042,7 @@ jobs:
               ''
             ].join(String.fromCharCode(10));
           }
-          if (!mobileTests.includes('steering stick is horizontal only and cannot silently accelerate')) {
+          if (!directionalControlsPatched && !mobileTests.includes('steering stick is horizontal only and cannot silently accelerate')) {
             mobileTests += [
               '',
               "test('steering stick is horizontal only and cannot silently accelerate', () => {",
@@ -1180,28 +1183,30 @@ jobs:
           ].join(String.fromCharCode(10));
           if (main.includes(oldKeyboardMove)) main = main.replace(oldKeyboardMove, newKeyboardMove);
           else if (!main.includes("input.brake = brake;")) throw new Error('Could not locate keyboard movement reducer.');
-          const oldStickInput = [
-            '  const bounded = clampStickOffset(',
-            '    event.clientX - centerX, event.clientY - centerY,',
-            '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
-            '  );',
-            '  const { x: dx, y: dy, max } = bounded;',
-            '  input.moveX = max > 0 ? dx / max : 0;',
-            '  input.moveY = max > 0 ? dy / max : 0;',
-            '  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;'
-          ].join(String.fromCharCode(10));
-          const newStickInput = [
-            '  const bounded = clampStickOffset(',
-            '    event.clientX - centerX, 0,',
-            '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
-            '  );',
-            '  const { x: dx, max } = bounded;',
-            '  input.moveX = max > 0 ? dx / max : 0;',
-            '  input.moveY = 0;',
-            '  knob.style.transform = `translate(calc(-50% + ${dx}px), -50%)`;'
-          ].join(String.fromCharCode(10));
-          if (main.includes(oldStickInput)) main = main.replace(oldStickInput, newStickInput);
-          else if (!main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
+          if (!directionalControlsPatched) {
+            const oldStickInput = [
+              '  const bounded = clampStickOffset(',
+              '    event.clientX - centerX, event.clientY - centerY,',
+              '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
+              '  );',
+              '  const { x: dx, y: dy, max } = bounded;',
+              '  input.moveX = max > 0 ? dx / max : 0;',
+              '  input.moveY = max > 0 ? dy / max : 0;',
+              '  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;'
+            ].join(String.fromCharCode(10));
+            const newStickInput = [
+              '  const bounded = clampStickOffset(',
+              '    event.clientX - centerX, 0,',
+              '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
+              '  );',
+              '  const { x: dx, max } = bounded;',
+              '  input.moveX = max > 0 ? dx / max : 0;',
+              '  input.moveY = 0;',
+              '  knob.style.transform = `translate(calc(-50% + ${dx}px), -50%)`;'
+            ].join(String.fromCharCode(10));
+            if (main.includes(oldStickInput)) main = main.replace(oldStickInput, newStickInput);
+            else if (!main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
+          }
           while (main.includes('  pressedKeys.clear();\n  pressedKeys.clear();')) main = main.replace('  pressedKeys.clear();\n  pressedKeys.clear();', '  pressedKeys.clear();');
           while (main.includes("bindHold('brakeBtn', 'brake');\nbindHold('brakeBtn', 'brake');")) main = main.replace("bindHold('brakeBtn', 'brake');\nbindHold('brakeBtn', 'brake');", "bindHold('brakeBtn', 'brake');");
           fs.writeFileSync(mainPath, main);
