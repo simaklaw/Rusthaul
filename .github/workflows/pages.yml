@@ -1354,6 +1354,10 @@ jobs:
             && html.includes('id="steerRightBtn"')
             && css.includes('.steering-pad'));
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + nl);
+          if (analogSteeringPatched) {
+            console.log('Analog joystick already active; skipping legacy directional-button migration.');
+            process.exit(0);
+          }
 
           if (!driveTests.includes('dedicated steering buttons turn the vehicle while gas is held')) {
             driveTests += [
