@@ -77,10 +77,16 @@ jobs:
           }
 
           // Detect a previously patched archive so the persistence-triggered workflow is idempotent.
-          const directionalControlsPatched = read('web/index.html').includes('id="steerLeftBtn"')
+          const analogControlsPatched = read('web/index.html').includes('id="stickZone"')
+            && read('web/index.html').includes('id="stickKnob"')
+            && read('web/src/main.js').includes('function bindSteeringStick() {')
+            && read('web/src/main.js').includes('bindSteeringStick();');
+          const directionalControlsPatched = analogControlsPatched || (
+            read('web/index.html').includes('id="steerLeftBtn"')
             && read('web/index.html').includes('id="steerRightBtn"')
             && read('web/src/main.js').includes("bindHold('steerLeftBtn', 'steerLeft')")
-            && read('web/src/main.js').includes("bindHold('steerRightBtn', 'steerRight')");
+            && read('web/src/main.js').includes("bindHold('steerRightBtn', 'steerRight')")
+          );
           const legacyControlsPatched = fs.existsSync('web/src/core/controls.js')
             && read('web/src/core/simulation.js').includes('export function driveDrag(')
             && read('web/src/main.js').includes("import { clampStickOffset } from './core/controls.js';")
@@ -192,7 +198,7 @@ jobs:
               '  input.moveY = max > 0 ? dy / max : 0;',
               '  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;'
             ].join('\n');
-            if (!read(main).includes('event.clientX - centerX, 0,')) replaceRequired(main, oldStick, newStick);
+            if (!read(main).includes('const bounded = clampStickOffset(')) replaceRequired(main, oldStick, newStick);
   
             const renderer = 'web/src/ui/renderer.js';
             replaceRequired(renderer,
