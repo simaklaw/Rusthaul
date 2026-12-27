@@ -1045,7 +1045,7 @@ jobs:
               "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
               "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
               "  assert.ok(css.includes('.steering-pad'));",
-              "  assert.ok(html.includes('id=\\"steerLeftBtn\\"') && html.includes('id=\\"steerRightBtn\\"'));",
+              "  assert.ok(html.includes('id=\"steerLeftBtn\"') && html.includes('id=\"steerRightBtn\"'));",
               '});'
             ].join(String.fromCharCode(10));
             if (mobileTests.includes(legacyCompactTest)) mobileTests = mobileTests.replace(legacyCompactTest, directionalCompactTest);
