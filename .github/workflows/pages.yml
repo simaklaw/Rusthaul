@@ -1537,7 +1537,8 @@ jobs:
           const oldGridTestIndex = driveTestLines.findIndex(line => line.includes('assert.match(css, /grid-template-columns:'));
           if (oldGridTestIndex >= 0) driveTestLines[oldGridTestIndex] = "  assert.ok(css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px'));";
           driveTests = driveTestLines.join(String.fromCharCode(10));
-          const done = main.includes("window.addEventListener('pointerup', release)")
+          const done = (main.includes("window.addEventListener('pointerup', release)")
+              || main.includes("window.addEventListener('pointerup', releasePointer)"))
             && css.includes('pointer-events: auto; touch-action: none;')
             && css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px')
             && sw.includes('rusthaul-shell-v7');
@@ -1578,7 +1579,11 @@ jobs:
           css = css.replace('@media (max-width: 380px) { .steer-btn { height: 44px; } .steer-btn span { font-size: 19px; } }', '@media (max-width: 380px) { .steer-btn { min-height: 60px; height: 64px; } .steer-btn span { font-size: 23px; } }');
           const start = main.indexOf('function bindHold(id, key) {');
           const end = main.indexOf("bindHold('boostBtn'", start);
-          if (start < 0 || end < 0) throw new Error('bindHold source anchor missing.');
+          const hardenedDriveHoldAlreadyPresent = main.includes('function bindDriveHold(id, key) {')
+            && main.includes("window.addEventListener('pointerup', releasePointer)");
+          if (start < 0 || end < 0) {
+            if (!hardenedDriveHoldAlreadyPresent) throw new Error('Neither standard nor hardened hold-control handler was found.');
+          }
           const replacement = [
             'function bindHold(id, key) {',
             '  const button = $(id);',
@@ -1606,7 +1611,7 @@ jobs:
             '}',
             ''
           ].join(nl) + nl;
-          main = main.slice(0, start) + replacement + main.slice(end);
+          if (start >= 0 && end >= 0) main = main.slice(0, start) + replacement + main.slice(end);
           fs.writeFileSync(mainPath, main);
           fs.writeFileSync(cssPath, css);
           fs.writeFileSync(testPath, tests);
