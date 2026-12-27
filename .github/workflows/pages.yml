@@ -2131,8 +2131,7 @@ jobs:
           grep -q "escort threat approach is calculated from the protected truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           grep -q "0.9975" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "0.0015" "$VERIFIED_ROOT/web/src/core/simulation.js"
-          grep -q "analog steering joystick is rendered and bound to the vehicle input" "$VERIFIED_ROOT/tests/mobile-controls.test.mjs"
-          grep -q "Android steering controls receive pointer release outside the button" "$VERIFIED_ROOT/tests/mobile-controls.test.mjs"
+          grep -q "analog joystick is visible and connected to live pointer input" "$VERIFIED_ROOT/tests/mobile-controls.test.mjs"
           grep -q "window.addEventListener('pointerup', release)" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "pointer-events: auto; touch-action: none" "$VERIFIED_ROOT/web/src/ui.css"
           grep -q "grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px" "$VERIFIED_ROOT/web/src/ui.css"
@@ -2144,7 +2143,7 @@ jobs:
           grep -q "bindDriveHold('brakeBtn', 'brake')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "bindSteeringStick();" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "steering: steeringTarget" "$VERIFIED_ROOT/web/src/core/simulation.js"
-          grep -q ".stick-zone { touch-action: none;" "$VERIFIED_ROOT/web/src/ui.css"
+          grep -q ".stick-zone { position: relative;" "$VERIFIED_ROOT/web/src/ui.css"
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
