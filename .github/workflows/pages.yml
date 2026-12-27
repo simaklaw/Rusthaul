@@ -1833,7 +1833,7 @@ jobs:
             && html.includes('id="stickZone"')
             && html.includes('id="stickKnob"')
             && css.includes('.stick-zone { touch-action: none;')
-            && sim.includes('const steeringTarget = controls.steering;')
+            && sim.includes('steering: steeringTarget')
             && sw.includes('rusthaul-shell-v9');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + alreadyPatched + nl);
 
@@ -2018,7 +2018,7 @@ jobs:
               + '    const steering = steeringCurrent + (steeringTarget - steeringCurrent) * (1 - Math.exp(-Math.max(0, dt) * 13));' + nl
               + '    unit.steeringInput = steering;'
           );
-          if (!sim.includes('const steeringTarget = controls.steering;')) throw new Error('Could not add progressive steering response.');
+          if (!sim.includes('steering: steeringTarget')) throw new Error('Could not add progressive steering response.');
           write('web/src/core/simulation.js', sim);
 
           sw = sw.replaceAll('rusthaul-shell-v8', 'rusthaul-shell-v9');
@@ -2072,7 +2072,7 @@ jobs:
           grep -q "id=\"stickKnob\"" "$VERIFIED_ROOT/web/index.html"
           grep -q "bindDriveHold('brakeBtn', 'brake')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "bindSteeringStick();" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "const steeringTarget = controls.steering" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "steering: steeringTarget" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q ".stick-zone { touch-action: none;" "$VERIFIED_ROOT/web/src/ui.css"
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
