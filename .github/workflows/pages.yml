@@ -1523,17 +1523,23 @@ jobs:
           const cssPath = 'web/src/ui.css';
           const testPath = 'tests/mobile-controls.test.mjs';
           const driveTestPath = 'tests/driving-controls.test.mjs';
+          const swPath = 'web/sw.js';
           let main = fs.readFileSync(mainPath, 'utf8');
           let css = fs.readFileSync(cssPath, 'utf8');
           let tests = fs.readFileSync(testPath, 'utf8');
           let driveTests = fs.readFileSync(driveTestPath, 'utf8');
+          let sw = fs.readFileSync(swPath, 'utf8');
+          tests = tests.replaceAll('rusthaul-shell-v6', 'rusthaul-shell-v7');
+          driveTests = driveTests.replaceAll('rusthaul-shell-v6', 'rusthaul-shell-v7');
+          sw = sw.replaceAll('rusthaul-shell-v6', 'rusthaul-shell-v7');
           const driveTestLines = driveTests.split(String.fromCharCode(10));
           const oldGridTestIndex = driveTestLines.findIndex(line => line.includes('assert.match(css, /grid-template-columns:'));
           if (oldGridTestIndex >= 0) driveTestLines[oldGridTestIndex] = "  assert.ok(css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px'));";
           driveTests = driveTestLines.join(String.fromCharCode(10));
           const done = main.includes("window.addEventListener('pointerup', release)")
             && css.includes('pointer-events: auto; touch-action: none;')
-            && css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px');
+            && css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px')
+            && sw.includes('rusthaul-shell-v7');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + done + nl);
           if (!tests.includes('Android steering controls receive pointer release outside the button')) {
             tests += nl + [
@@ -1604,6 +1610,7 @@ jobs:
           fs.writeFileSync(cssPath, css);
           fs.writeFileSync(testPath, tests);
           fs.writeFileSync(driveTestPath, driveTests);
+          fs.writeFileSync(swPath, sw);
           NODE
           node --test tests/mobile-controls.test.mjs tests/driving-controls.test.mjs
           npm test
@@ -1628,7 +1635,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v6" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v7" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
