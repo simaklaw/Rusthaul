@@ -2156,6 +2156,169 @@ jobs:
           npm test
           npm run check
 
+      - name: Improve convoy doctrine and tactical target selection
+        id: convoyai
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const simPath = 'web/src/core/simulation.js';
+          let sim = fs.readFileSync(simPath, 'utf8');
+          const alreadyPatched = sim.includes('selectDoctrineThreat(unit, anchor = this.activeUnit())')
+            && sim.includes('this.tryUnitFire(unit, doctrineThreat)')
+            && sim.includes('const protectedRadius = state.sector === 2 && state.truck ? 760 : 680');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
+          if (!alreadyPatched) {
+            const oldFire = [
+              '  tryUnitFire(unit) {',
+              '    if (unit.reload > 0 || this.state.projectiles.length > MAX_PROJECTILES - 4) return;',
+              '    const state = this.state;',
+              "    const enemy = this.nearestEnemy(unit, unit.range * (state.modules.includes('ballistics') ? 1.04 : 1));"
+            ].join(String.fromCharCode(10));
+            const newFire = [
+              '  selectDoctrineThreat(unit, anchor = this.activeUnit()) {',
+              '    const state = this.state;',
+              "    const range = unit.range * (state.modules.includes('ballistics') ? 1.04 : 1);",
+              '    let candidates = state.enemies.filter(enemy => enemy.hp > 0',
+              '      && distance(unit.x, unit.y, enemy.x, enemy.y) <= range',
+              '      && this.hasLineOfSight(unit.x, unit.y, enemy.x, enemy.y));',
+              '    if (!candidates.length) return null;',
+              '    const doctrine = state.doctrine;',
+              "    if (doctrine === 'escort' || doctrine === 'defend') {",
+              '      const protectedRadius = state.sector === 2 && state.truck ? 760 : 680;',
+              '      const threats = candidates.filter(enemy => distance(anchor.x, anchor.y, enemy.x, enemy.y) <= protectedRadius);',
+              '      if (threats.length) candidates = threats;',
+              '    }',
+              "    if (doctrine === 'assault' && state.fort) {",
+              '      const objectiveThreats = candidates.filter(enemy => distance(state.fort.x, state.fort.y, enemy.x, enemy.y) <= 900);',
+              '      if (objectiveThreats.length) candidates = objectiveThreats;',
+              '    }',
+              '    const urgency = { bomber: 220, rammer: 155, hunter: 115, gunner: 78, raider: 42 };',
+              '    candidates.sort((a, b) => {',
+              '      const score = enemy => {',
+              '        const local = distance(unit.x, unit.y, enemy.x, enemy.y);',
+              '        const danger = urgency[enemy.kind] ?? 0;',
+              "        if (doctrine === 'escort' || doctrine === 'defend') return local + distance(anchor.x, anchor.y, enemy.x, enemy.y) * 0.62 - danger;",
+              "        if (doctrine === 'assault' && state.fort) return local * 0.15 + distance(state.fort.x, state.fort.y, enemy.x, enemy.y) * 0.7 - danger * 0.65;",
+              '        return local - danger * 0.25;',
+              '      };',
+              '      return score(a) - score(b);',
+              '    });',
+              '    return candidates[0];',
+              '  }',
+              '',
+              '  tryUnitFire(unit, preferredEnemy = null) {',
+              '    if (unit.reload > 0 || this.state.projectiles.length > MAX_PROJECTILES - 4) return;',
+              '    const state = this.state;',
+              '    const enemy = preferredEnemy && preferredEnemy.hp > 0',
+              '      ? preferredEnemy',
+              "      : this.nearestEnemy(unit, unit.range * (state.modules.includes('ballistics') ? 1.04 : 1));"
+            ].join(String.fromCharCode(10));
+            if (!sim.includes(oldFire)) throw new Error('Could not locate unit target selection method.');
+            sim = sim.replace(oldFire, newFire);
+            const oldEscort = [
+              '      const escortSlot = escortFormationTarget(escortAnchor, followerSlot);',
+              '      let targetX = escortSlot.x;',
+              '      let targetY = escortSlot.y;',
+              "      if (state.doctrine === 'escort') {",
+              '        const threat = this.nearestEnemy(escortAnchor, 620);'
+            ].join(String.fromCharCode(10));
+            const newEscort = [
+              '      const escortSlot = escortFormationTarget(escortAnchor, followerSlot);',
+              '      const doctrineThreat = this.selectDoctrineThreat(unit, escortAnchor);',
+              '      let targetX = escortSlot.x;',
+              '      let targetY = escortSlot.y;',
+              "      if (state.doctrine === 'escort') {",
+              '        const threat = doctrineThreat;'
+            ].join(String.fromCharCode(10));
+            if (!sim.includes(oldEscort)) throw new Error('Could not locate escort doctrine movement block.');
+            sim = sim.replace(oldEscort, newEscort);
+            const oldDoctrine = [
+              "      if (state.doctrine === 'defend') {",
+              '        targetX = DEPOT.x + 115 + followerSlot * 34;',
+              '        targetY = DEPOT.y + (followerSlot % 2 ? 1 : -1) * (90 + followerSlot * 34);',
+              "      } else if (state.doctrine === 'assault' && state.fort && !state.gate.open) {",
+              '        targetX = state.fort.x - 180 - followerSlot * 40;',
+              '        targetY = state.fort.y + (followerSlot % 2 ? 1 : -1) * (100 + followerSlot * 30);'
+            ].join(String.fromCharCode(10));
+            const newDoctrine = [
+              "      if (state.doctrine === 'defend') {",
+              '        if (doctrineThreat) {',
+              '          const angle = Math.atan2(doctrineThreat.y - escortAnchor.y, doctrineThreat.x - escortAnchor.x);',
+              '          const side = followerSlot % 2 ? 1 : -1;',
+              '          targetX = doctrineThreat.x - Math.cos(angle) * 145 - Math.sin(angle) * side * 86;',
+              '          targetY = doctrineThreat.y - Math.sin(angle) * 145 + Math.cos(angle) * side * 86;',
+              '        } else {',
+              '          targetX = escortSlot.x;',
+              '          targetY = escortSlot.y;',
+              '        }',
+              "      } else if (state.doctrine === 'assault' && state.fort && !state.gate.open) {",
+              '        const objective = doctrineThreat ?? state.fort;',
+              '        const angle = Math.atan2(objective.y - state.fort.y, objective.x - state.fort.x);',
+              '        const side = followerSlot % 2 ? 1 : -1;',
+              '        targetX = objective.x - Math.cos(angle) * (doctrineThreat ? 115 : 180) - Math.sin(angle) * side * 82;',
+              '        targetY = objective.y - Math.sin(angle) * (doctrineThreat ? 115 : 180) + Math.cos(angle) * side * 82;'
+            ].join(String.fromCharCode(10));
+            if (!sim.includes(oldDoctrine)) throw new Error('Could not locate defend/assault movement block.');
+            sim = sim.replace(oldDoctrine, newDoctrine);
+            const oldFireCall = '      this.tryUnitFire(unit);';
+            if (!sim.includes(oldFireCall)) throw new Error('Could not locate ally fire call.');
+            sim = sim.replace(oldFireCall, '      this.tryUnitFire(unit, doctrineThreat);');
+            fs.writeFileSync(simPath, sim);
+          }
+          NODE
+          cat > tests/convoy-ai.test.mjs <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { GameSimulation } from '../web/src/core/simulation.js';
+
+          test('defend doctrine protects the moving convoy instead of camping at the depot', () => {
+            const sim = new GameSimulation({ seed: 6127 });
+            sim.startRun();
+            sim.state.doctrine = 'defend';
+            const lead = sim.activeUnit();
+            const ally = sim.state.units.find(unit => unit.id !== lead.id);
+            lead.x = 1720; lead.y = 420; ally.x = 650; ally.y = 780;
+            const before = Math.hypot(ally.x - lead.x, ally.y - lead.y);
+            sim.updateAllies(1 / 60);
+            const after = Math.hypot(ally.x - lead.x, ally.y - lead.y);
+            assert.ok(after < before, 'defending ally should close toward the active convoy');
+          });
+
+          test('escort doctrine prioritizes a bomber threatening the fuel truck over a closer raider', () => {
+            const sim = new GameSimulation({ seed: 6128 });
+            sim.startRun(); sim.buildSector(2); sim.state.doctrine = 'escort';
+            const ally = sim.state.units.find(unit => unit.id !== sim.state.activeId);
+            const truck = sim.state.truck;
+            ally.x = truck.x - 70; ally.y = truck.y;
+            const raider = sim.spawnEnemy('raider');
+            raider.x = ally.x + 45; raider.y = ally.y + 20;
+            const bomber = sim.spawnEnemy('bomber');
+            bomber.x = truck.x + 95; bomber.y = truck.y + 25;
+            assert.equal(sim.selectDoctrineThreat(ally, truck).id, bomber.id);
+          });
+
+          test('assault doctrine selects enemies near the active fort objective', () => {
+            const sim = new GameSimulation({ seed: 6129 });
+            sim.startRun(); sim.state.doctrine = 'assault';
+            const ally = sim.state.units.find(unit => unit.id !== sim.state.activeId);
+            ally.x = 1000; ally.y = 780;
+            sim.state.fort.x = 1350; sim.state.fort.y = 780;
+            const distant = sim.spawnEnemy('raider');
+            distant.x = ally.x + 80; distant.y = ally.y;
+            const objectiveThreat = sim.spawnEnemy('gunner');
+            objectiveThreat.x = sim.state.fort.x - 30; objectiveThreat.y = sim.state.fort.y;
+            assert.equal(sim.selectDoctrineThreat(ally, sim.activeUnit()).id, objectiveThreat.id);
+          });
+          TEST
+          node --test tests/convoy-ai.test.mjs
+          npm test
+          npm run check
+
       - name: Improve speed-sensitive vehicle handling
         id: handling
         shell: bash
