@@ -77,10 +77,15 @@ jobs:
           }
 
           // Detect a previously patched archive so the persistence-triggered workflow is idempotent.
-          const alreadyPatched = fs.existsSync('web/src/core/controls.js')
+          const directionalControlsPatched = read('web/index.html').includes('id="steerLeftBtn"')
+            && read('web/index.html').includes('id="steerRightBtn"')
+            && read('web/src/main.js').includes("bindHold('steerLeftBtn', 'steerLeft')")
+            && read('web/src/main.js').includes("bindHold('steerRightBtn', 'steerRight')");
+          const legacyControlsPatched = fs.existsSync('web/src/core/controls.js')
             && read('web/src/core/simulation.js').includes('export function driveDrag(')
             && read('web/src/main.js').includes("import { clampStickOffset } from './core/controls.js';")
             && read('web/src/ui/renderer.js').includes("canvas.getContext('2d', { alpha: false })");
+          const alreadyPatched = directionalControlsPatched || legacyControlsPatched;
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + '\\n');
 
           // RED: add regression coverage first and prove it fails against the uploaded source.
@@ -117,7 +122,7 @@ jobs:
             "  assert.doesNotMatch(renderer, /desynchronized\\s*:\\s*true/);",
             '});'
           ].join('\n');
-          write('tests/mobile-controls.test.mjs', testFile);
+          if (!directionalControlsPatched) write('tests/mobile-controls.test.mjs', testFile);
           if (!alreadyPatched) {
             let red;
             try {
@@ -133,72 +138,74 @@ jobs:
             console.log('Previously patched source detected; skipping RED reproduction and verifying GREEN tests.');
           }
 
-          // GREEN: bounded joystick math is shared by the actual touch handler and tests.
-          write('web/src/core/controls.js', [
-            'export function clampStickOffset(dx, dy, ringWidth, ringHeight, knobWidth, knobHeight) {',
-            '  const radius = Math.max(0, Math.min(ringWidth, ringHeight) / 2 - Math.max(knobWidth, knobHeight) / 2 - 2);',
-            '  const length = Math.hypot(dx, dy);',
-            '  const scale = length > radius && length > 0 ? radius / length : 1;',
-            '  return { x: dx * scale, y: dy * scale, max: radius };',
-            '}'
-          ].join('\n') + '\n');
-
-          const simulation = 'web/src/core/simulation.js';
-          if (!read(simulation).includes('export function getDriveControls(')) {
-            replaceRequired(simulation,
-              '    const drag = Math.pow(input.drift ? 0.982 : 0.91, dt * 60);',
-              '    const drag = driveDrag(dt, Boolean(input.drift));');
-          }
-          let simSource = read(simulation);
-          if (!simSource.includes('export function driveDrag(')) {
-            simSource += [
-              '',
-              'export function driveDrag(dt, drifting = false) {',
-              '  return Math.pow(drifting ? 0.992 : 0.985, Math.max(0, dt) * 60);',
-              '}',
-              ''
+          if (!directionalControlsPatched) {
+            // GREEN: bounded joystick math is shared by the actual touch handler and tests.
+            write('web/src/core/controls.js', [
+              'export function clampStickOffset(dx, dy, ringWidth, ringHeight, knobWidth, knobHeight) {',
+              '  const radius = Math.max(0, Math.min(ringWidth, ringHeight) / 2 - Math.max(knobWidth, knobHeight) / 2 - 2);',
+              '  const length = Math.hypot(dx, dy);',
+              '  const scale = length > radius && length > 0 ? radius / length : 1;',
+              '  return { x: dx * scale, y: dy * scale, max: radius };',
+              '}'
+            ].join('\n') + '\n');
+  
+            const simulation = 'web/src/core/simulation.js';
+            if (!read(simulation).includes('export function getDriveControls(')) {
+              replaceRequired(simulation,
+                '    const drag = Math.pow(input.drift ? 0.982 : 0.91, dt * 60);',
+                '    const drag = driveDrag(dt, Boolean(input.drift));');
+            }
+            let simSource = read(simulation);
+            if (!simSource.includes('export function driveDrag(')) {
+              simSource += [
+                '',
+                'export function driveDrag(dt, drifting = false) {',
+                '  return Math.pow(drifting ? 0.992 : 0.985, Math.max(0, dt) * 60);',
+                '}',
+                ''
+              ].join('\n');
+              write(simulation, simSource);
+            }
+  
+            const main = 'web/src/main.js';
+            replaceRequired(main,
+              "import { GameSimulation, dailySeed } from './core/simulation.js';",
+              "import { GameSimulation, dailySeed } from './core/simulation.js';\nimport { clampStickOffset } from './core/controls.js';");
+            const oldStick = [
+              '  const max = rect.width * 0.38;',
+              '  let dx = event.clientX - centerX;',
+              '  let dy = event.clientY - centerY;',
+              '  const len = Math.hypot(dx, dy);',
+              '  if (len > max) { dx *= max / len; dy *= max / len; }',
+              '  input.moveX = dx / max;',
+              '  input.moveY = dy / max;',
+              '  $(\'stickKnob\').style.transform = `translate(${dx}px, ${dy}px)`;'
             ].join('\n');
-            write(simulation, simSource);
+            const newStick = [
+              '  const knob = $(\'stickKnob\');',
+              '  const bounded = clampStickOffset(',
+              '    event.clientX - centerX, event.clientY - centerY,',
+              '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
+              '  );',
+              '  const { x: dx, y: dy, max } = bounded;',
+              '  input.moveX = max > 0 ? dx / max : 0;',
+              '  input.moveY = max > 0 ? dy / max : 0;',
+              '  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;'
+            ].join('\n');
+            if (!read(main).includes('event.clientX - centerX, 0,')) replaceRequired(main, oldStick, newStick);
+  
+            const renderer = 'web/src/ui/renderer.js';
+            replaceRequired(renderer,
+              "canvas.getContext('2d', { alpha: false, desynchronized: true })",
+              "canvas.getContext('2d', { alpha: false })");
+  
+            const css = 'web/src/ui.css';
+            replaceRequired(css,
+              '.touch-controls { height: 160px; padding-inline: 8px; }.stick-zone { width: 125px; height: 136px; }.stick-ring { width: 106px; height: 106px; }',
+              '.touch-controls { height: 160px; padding-inline: 8px; }.stick-zone { width: 125px; height: 136px; }.stick-ring { width: 106px; height: 106px; }.stick-knob { width: 39px; height: 39px; }');
+  
+            console.log('Applied: canvas compatibility, frame-rate drag, bounded joystick and centered knob.');
           }
-
-          const main = 'web/src/main.js';
-          replaceRequired(main,
-            "import { GameSimulation, dailySeed } from './core/simulation.js';",
-            "import { GameSimulation, dailySeed } from './core/simulation.js';\nimport { clampStickOffset } from './core/controls.js';");
-          const oldStick = [
-            '  const max = rect.width * 0.38;',
-            '  let dx = event.clientX - centerX;',
-            '  let dy = event.clientY - centerY;',
-            '  const len = Math.hypot(dx, dy);',
-            '  if (len > max) { dx *= max / len; dy *= max / len; }',
-            '  input.moveX = dx / max;',
-            '  input.moveY = dy / max;',
-            '  $(\'stickKnob\').style.transform = `translate(${dx}px, ${dy}px)`;'
-          ].join('\n');
-          const newStick = [
-            '  const knob = $(\'stickKnob\');',
-            '  const bounded = clampStickOffset(',
-            '    event.clientX - centerX, event.clientY - centerY,',
-            '    rect.width, rect.height, knob.offsetWidth, knob.offsetHeight',
-            '  );',
-            '  const { x: dx, y: dy, max } = bounded;',
-            '  input.moveX = max > 0 ? dx / max : 0;',
-            '  input.moveY = max > 0 ? dy / max : 0;',
-            '  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;'
-          ].join('\n');
-          if (!read(main).includes('event.clientX - centerX, 0,')) replaceRequired(main, oldStick, newStick);
-
-          const renderer = 'web/src/ui/renderer.js';
-          replaceRequired(renderer,
-            "canvas.getContext('2d', { alpha: false, desynchronized: true })",
-            "canvas.getContext('2d', { alpha: false })");
-
-          const css = 'web/src/ui.css';
-          replaceRequired(css,
-            '.touch-controls { height: 160px; padding-inline: 8px; }.stick-zone { width: 125px; height: 136px; }.stick-ring { width: 106px; height: 106px; }',
-            '.touch-controls { height: 160px; padding-inline: 8px; }.stick-zone { width: 125px; height: 136px; }.stick-ring { width: 106px; height: 106px; }.stick-knob { width: 39px; height: 39px; }');
-
-          console.log('Applied: canvas compatibility, frame-rate drag, bounded joystick and centered knob.');
           NODE
 
           npm test
