@@ -1274,6 +1274,47 @@ jobs:
           sw = sw.replaceAll('rusthaul-shell-v4', 'rusthaul-shell-v5');
           fs.writeFileSync(swPath, sw);
           NODE
+          cat > tests/mobile-controls.test.mjs <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { clampStickOffset } from '../web/src/core/controls.js';
+          import { getDriveControls } from '../web/src/core/simulation.js';
+
+          test('analog steering stick stays inside its circular travel boundary', () => {
+            const result = clampStickOffset(1000, 1000, 116, 116, 47, 47);
+            assert.ok(Math.hypot(result.x, result.y) <= result.max + 1e-9);
+          });
+
+          test('joystick controls steering only; throttle and brake remain separate', () => {
+            assert.deepEqual(getDriveControls({ moveX: 0.6, moveY: -1 }), { throttle: 0, steering: 0.6, handbrake: false });
+            assert.deepEqual(getDriveControls({ moveY: 1 }), { throttle: 0, steering: 0, handbrake: false });
+          });
+
+          test('analog stick is present and bound to live pointer input', () => {
+            const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');
+            const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+            assert.match(html, /id="stickZone"/);
+            assert.match(html, /id="stickKnob"/);
+            assert.ok(main.includes('function bindSteeringStick() {'));
+            assert.ok(main.includes('bindSteeringStick();'));
+          });
+
+          test('gas and brake controls are separate live hold controls', () => {
+            const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');
+            const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+            assert.match(html, /id="boostBtn"/);
+            assert.match(html, /id="brakeBtn"/);
+            assert.ok(main.includes("bindDriveHold('boostBtn', 'throttle')"));
+            assert.ok(main.includes("bindDriveHold('brakeBtn', 'brake')"));
+          });
+
+          test('touch controls accept pointer input on compact mobile layouts', () => {
+            const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');
+            assert.ok(css.includes('pointer-events: auto; touch-action: none;'));
+            assert.ok(css.includes('.stick-zone { position: relative;'));
+          });
+          TEST
           node --test tests/driving-controls.test.mjs tests/mobile-controls.test.mjs
           npm test
           npm run check
