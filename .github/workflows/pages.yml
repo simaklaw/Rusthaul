@@ -1527,12 +1527,12 @@ jobs:
           let css = fs.readFileSync(cssPath, 'utf8');
           let tests = fs.readFileSync(testPath, 'utf8');
           let driveTests = fs.readFileSync(driveTestPath, 'utf8');
-          driveTests = driveTests.replace(
-            String.raw\`minmax\\(80px,\\s*\\.75fr\\)\\s+minmax\\(0,\\s*1\\.65fr\\)\\s+minmax\\(34px,\\s*\\.34fr\\)\`,
-            String.raw\`minmax\\(112px,\\s*\\.85fr\\)\\s+minmax\\(0,\\s*1fr\\)\\s+42px\`
-          );
+          const slash = String.fromCharCode(92);
+          const oldGridPattern = 'minmax' + slash + '(80px,' + slash + 's*' + slash + '.75fr)' + slash + 's+minmax' + slash + '(0,' + slash + 's*1' + slash + '.65fr)' + slash + 's+minmax' + slash + '(34px,' + slash + 's*' + slash + '.34fr)';
+          const newGridPattern = 'minmax' + slash + '(112px,' + slash + 's*' + slash + '.85fr)' + slash + 's+minmax' + slash + '(0,' + slash + 's*1' + slash + 'fr)' + slash + 's+42px';
+          driveTests = driveTests.replace(oldGridPattern, newGridPattern);
           const done = main.includes("window.addEventListener('pointerup', release)")
-            && css.includes('touch-action: none; pointer-events: auto')
+            && css.includes('pointer-events: auto; touch-action: none;')
             && css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + done + nl);
           if (!tests.includes('Android steering controls receive pointer release outside the button')) {
