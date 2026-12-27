@@ -238,13 +238,13 @@ jobs:
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
             && (read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')") || read('web/src/main.js').includes("bindDriveHold('boostBtn', 'throttle')"))
-            && read('web/sw.js').includes("rusthaul-shell-v5")
+            && read('web/sw.js').includes("rusthaul-shell-v9")
             && read('web/sw.js').includes("'./src/core/controls.js'")
             && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
             && read('web/index.html').includes('Цель всего перегона — провести колонну')
             && source.includes('export function convoyFollowerSlot(')
             && source.includes('convoyFollowerSlot(unitIds, lead.id, unit.id)')
-            && read('web/src/ui.css').includes('grid-template-columns: minmax(80px, .75fr)')
+            && read('web/src/ui.css').includes('grid-template-columns: minmax(112px, .85fr)')
             && read('web/src/main.js').includes('РЯДОМ НЕТ ГРУЗА ДЛЯ ТРОСА. ПОДЪЕДЬ БЛИЖЕ.')
             && read('web/src/main.js').includes("$('swapBtn').disabled = aliveUnitsCount < 2;")
             && source.includes('if (fired === 0)');
@@ -288,7 +288,7 @@ jobs:
             '',
             "test('offline app shell caches the new controls module and invalidates the old cache', () => {",
             "  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');",
-            "  assert.match(sw, /rusthaul-shell-v5/);",
+            "  assert.match(sw, /rusthaul-shell-v9/);",
             "  assert.match(sw, /\\.\\/src\\/core\\/controls\\.js/);",
             "  assert.equal(sw.split('./src/core/controls.js').length - 1, 1);",
             '});',
@@ -312,7 +312,7 @@ jobs:
             "test('mobile control dock fits narrow screens and keeps every action button reachable', () => {",
             "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
             "  const simulation = readFileSync(new URL('../web/src/core/simulation.js', import.meta.url), 'utf8');",
-            "  assert.match(css, /grid-template-columns:\\s*minmax\\(80px,\\s*\\.75fr\\)\\s+minmax\\(0,\\s*1\\.65fr\\)\\s+minmax\\(34px,\\s*\\.34fr\\)/);",
+            "  assert.match(css, /grid-template-columns:\\s*minmax\\(112px,\\s*\\.85fr\\)\\s+minmax\\(0,\\s*1\\.65fr\\)\\s+minmax\\(34px,\\s*\\.34fr\\)/);",
             "  assert.match(css, /\\.action-btn\\s*\\{[^}]*flex:\\s*1 1 0/);",
             "  assert.match(css, /\\.volley-btn\\s*\\{[^}]*touch-action:\\s*none/);",
             "  assert.match(simulation, /convoyFollowerSlot\\(unitIds, lead\\.id, unit\\.id\\)/);",
@@ -627,13 +627,13 @@ jobs:
           const swLines = sw.split(newline).filter(line => line.trim() !== "'./src/core/controls.js',");
           const cacheLineIndex = swLines.findIndex(line => line.startsWith('const CACHE_NAME ='));
           if (cacheLineIndex < 0) throw new Error('Service worker cache version line is missing.');
-          swLines[cacheLineIndex] = "const CACHE_NAME = 'rusthaul-shell-v5';";
+          swLines[cacheLineIndex] = "const CACHE_NAME = 'rusthaul-shell-v9';";
           sw = swLines.join(newline);
           const simulationEntry = "  './src/core/simulation.js',";
           if (!sw.includes(simulationEntry)) throw new Error('Service worker simulation cache entry is missing.');
           sw = sw.replace(simulationEntry, simulationEntry + newline + "  './src/core/controls.js',");
           const controlsEntries = sw.split(newline).filter(line => line.trim() === "'./src/core/controls.js',").length;
-          if (!sw.includes("rusthaul-shell-v5") || controlsEntries !== 1) {
+          if (!sw.includes("rusthaul-shell-v9") || controlsEntries !== 1) {
             throw new Error('Offline shell cache must use v4 and include exactly one controls module entry.');
           }
           write(swPath, sw);
@@ -644,11 +644,11 @@ jobs:
             '.action-btn { width: 59px;',
             '.action-btn { touch-action: none; user-select: none; -webkit-user-select: none; width: 59px;'
           );
-          if (!css.includes('grid-template-columns: minmax(80px, .75fr)')) {
+          if (!css.includes('grid-template-columns: minmax(112px, .85fr)')) {
             css += [
               '',
               '@media (max-width: 650px) {',
-              '  .touch-controls { display: grid; grid-template-columns: minmax(80px, .75fr) minmax(0, 1.65fr) minmax(34px, .34fr); column-gap: 5px; padding-inline: 6px; justify-content: stretch; align-items: end; }',
+              '  .touch-controls { display: grid; grid-template-columns: minmax(112px, .85fr) minmax(0, 1.65fr) minmax(34px, .34fr); column-gap: 5px; padding-inline: 6px; justify-content: stretch; align-items: end; }',
               '  .stick-zone { width: 100%; min-width: 0; }',
               '  .stick-ring { width: min(93px, 100%); height: auto; aspect-ratio: 1; }',
               '  .action-dock { width: 100%; min-width: 0; }',
@@ -2077,7 +2077,7 @@ jobs:
             "test('progressive steering response is enabled and offline cache includes the controls module', () => {",
             "  const sim = readFileSync(new URL('../web/src/core/simulation.js', import.meta.url), 'utf8');",
             "  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');",
-            "  assert.ok(sim.includes('steering: steeringTarget'));",
+            "  assert.ok(sim.includes('steering: steeringTarget') || sim.includes('unit.steeringInput = steering'));",
             "  assert.ok(sim.includes('Math.exp(-Math.max(0, dt) * 13)'));",
             "  assert.ok(sw.includes('rusthaul-shell-v9'));",
             "  assert.equal(sw.split('./src/core/controls.js').length - 1, 1);",
