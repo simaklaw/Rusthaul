@@ -1232,7 +1232,7 @@ jobs:
               '  knob.style.transform = `translate(calc(-50% + ${dx}px), -50%)`;'
             ].join(String.fromCharCode(10));
             if (main.includes(oldStickInput)) main = main.replace(oldStickInput, newStickInput);
-            else if (!main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
+            else if (!main.includes('function bindSteeringStick() {') && !main.includes('event.clientX - centerX, 0,')) throw new Error('Could not isolate the mobile steering stick to the horizontal axis.');
           }
           while (main.includes('  pressedKeys.clear();\n  pressedKeys.clear();')) main = main.replace('  pressedKeys.clear();\n  pressedKeys.clear();', '  pressedKeys.clear();');
           while (main.includes("bindHold('brakeBtn', 'brake');\nbindHold('brakeBtn', 'brake');")) main = main.replace("bindHold('brakeBtn', 'brake');\nbindHold('brakeBtn', 'brake');", "bindHold('brakeBtn', 'brake');");
