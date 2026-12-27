@@ -2104,6 +2104,80 @@ jobs:
           npm test
           npm run check
 
+      - name: Improve speed-sensitive vehicle handling
+        id: handling
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          mkdir -p tests
+          cat > tests/handling.test.mjs <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { getSteeringAuthority } from '../web/src/core/simulation.js';
+
+          test('steering is responsive at low speed and progressively calmer at high speed', () => {
+            const slow = getSteeringAuthority(0, 200, 1);
+            const cruise = getSteeringAuthority(100, 200, 1);
+            const fast = getSteeringAuthority(200, 200, 1);
+            assert.equal(slow, 1);
+            assert.ok(cruise < slow && cruise > fast);
+            assert.equal(fast, 0.68);
+          });
+
+          test('vehicle mass gives light scouts sharper steering than heavy haulers', () => {
+            const scout = getSteeringAuthority(100, 200, 0.72);
+            const standard = getSteeringAuthority(100, 200, 1);
+            const hauler = getSteeringAuthority(100, 200, 1.75);
+            assert.ok(scout > standard && standard > hauler);
+          });
+
+          test('steering authority remains bounded for invalid and out-of-range speed values', () => {
+            assert.equal(getSteeringAuthority(-50, 200, 1), 1);
+            assert.equal(getSteeringAuthority(500, 200, 1), 0.68);
+            assert.ok(Number.isFinite(getSteeringAuthority(NaN, 0, NaN)));
+          });
+          TEST
+
+          if ! node --test tests/handling.test.mjs >/tmp/handling-red.log 2>&1; then
+            echo "Expected RED reproduction confirmed before handling implementation."
+          else
+            if ! grep -q "getSteeringAuthority" web/src/core/simulation.js; then
+              echo "Handling regression test unexpectedly passed before implementation." >&2
+              exit 1
+            fi
+          fi
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = 'web/src/core/simulation.js';
+          let source = fs.readFileSync(file, 'utf8');
+          if (!source.includes('export function getSteeringAuthority(')) {
+            const before = '      const speedFactor = 0.25 + clamp(speedBeforeTurn / Math.max(1, maxSpeed), 0, 1) * 0.75;';
+            const after = '      const speedFactor = getSteeringAuthority(speedBeforeTurn, maxSpeed, unit.mass);';
+            if (!source.includes(before)) throw new Error('Expected steering authority anchor not found; refusing unsafe patch.');
+            source = source.replace(before, after);
+            source += [
+              '',
+              'export function getSteeringAuthority(speed, maxSpeed, mass = 1) {',
+              '  const speedRatio = clamp(Math.max(0, Number(speed) || 0) / Math.max(1, Number(maxSpeed) || 1), 0, 1);',
+              '  const massFactor = clamp(1 / Math.sqrt(Math.max(0.5, Number(mass) || 1)), 0.72, 1.18);',
+              '  return massFactor * (1 - speedRatio * 0.32);',
+              '}',
+              ''
+            ].join(String.fromCharCode(10));
+            fs.writeFileSync(file, source);
+          }
+          if (!source.includes('getSteeringAuthority(speedBeforeTurn, maxSpeed, unit.mass)')) {
+            throw new Error('Speed-sensitive handling was not connected to player steering.');
+          }
+          NODE
+          node --test tests/handling.test.mjs
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
