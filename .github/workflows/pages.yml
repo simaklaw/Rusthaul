@@ -1639,7 +1639,7 @@ jobs:
           grep -q "directional steering buttons are present and bound as hold controls" "$VERIFIED_ROOT/tests/mobile-controls.test.mjs"
           grep -q "Android steering controls receive pointer release outside the button" "$VERIFIED_ROOT/tests/mobile-controls.test.mjs"
           grep -q "window.addEventListener('pointerup', release)" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "touch-action: none; pointer-events: auto" "$VERIFIED_ROOT/web/src/ui.css"
+          grep -q "pointer-events: auto; touch-action: none" "$VERIFIED_ROOT/web/src/ui.css"
           grep -q "grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px" "$VERIFIED_ROOT/web/src/ui.css"
           grep -q "export function getSteeringDirection" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "input.steerRight ? 1 : 0" "$VERIFIED_ROOT/web/src/core/simulation.js"
