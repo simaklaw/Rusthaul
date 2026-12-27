@@ -1564,7 +1564,7 @@ jobs:
           const oldTouch = '.touch-controls { position: absolute; z-index: 9; inset: auto 0 0; height: 174px; padding: 0 15px calc(11px + var(--safe-bottom)); display: flex; align-items: flex-end; justify-content: space-between; pointer-events: none; }';
           const newTouch = '.touch-controls { position: absolute; z-index: 9; inset: auto 0 0; height: 190px; padding: 0 15px calc(11px + var(--safe-bottom)); display: flex; align-items: flex-end; justify-content: space-between; pointer-events: auto; touch-action: none; }';
           if (css.includes(oldTouch)) css = css.replace(oldTouch, newTouch);
-          else if (!css.includes('touch-action: none; pointer-events: auto')) throw new Error('Touch overlay CSS anchor missing.');
+          else if (!css.includes('pointer-events: auto; touch-action: none;')) throw new Error('Touch overlay CSS anchor missing.');
           const oldGrid = '.touch-controls { display: grid; grid-template-columns: minmax(80px, .75fr) minmax(0, 1.65fr) minmax(34px, .34fr); column-gap: 5px; padding-inline: 6px; justify-content: stretch; align-items: end; }';
           const newGrid = '.touch-controls { display: grid; grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px; column-gap: 5px; height: 190px; padding-inline: 6px; justify-content: stretch; align-items: end; }';
           if (css.includes(oldGrid)) css = css.replace(oldGrid, newGrid);
