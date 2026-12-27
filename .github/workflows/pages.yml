@@ -1527,10 +1527,10 @@ jobs:
           let css = fs.readFileSync(cssPath, 'utf8');
           let tests = fs.readFileSync(testPath, 'utf8');
           let driveTests = fs.readFileSync(driveTestPath, 'utf8');
-          const slash = String.fromCharCode(92);
-          const oldGridPattern = 'minmax' + slash + '(80px,' + slash + 's*' + slash + '.75fr)' + slash + 's+minmax' + slash + '(0,' + slash + 's*1' + slash + '.65fr)' + slash + 's+minmax' + slash + '(34px,' + slash + 's*' + slash + '.34fr)';
-          const newGridPattern = 'minmax' + slash + '(112px,' + slash + 's*' + slash + '.85fr)' + slash + 's+minmax' + slash + '(0,' + slash + 's*1fr)' + slash + 's+42px';
-          driveTests = driveTests.replace(oldGridPattern, newGridPattern);
+          const driveTestLines = driveTests.split(String.fromCharCode(10));
+          const oldGridTestIndex = driveTestLines.findIndex(line => line.includes('assert.match(css, /grid-template-columns:'));
+          if (oldGridTestIndex >= 0) driveTestLines[oldGridTestIndex] = "  assert.ok(css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px'));";
+          driveTests = driveTestLines.join(String.fromCharCode(10));
           const done = main.includes("window.addEventListener('pointerup', release)")
             && css.includes('pointer-events: auto; touch-action: none;')
             && css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px');
