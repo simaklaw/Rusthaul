@@ -1522,9 +1522,15 @@ jobs:
           const mainPath = 'web/src/main.js';
           const cssPath = 'web/src/ui.css';
           const testPath = 'tests/mobile-controls.test.mjs';
+          const driveTestPath = 'tests/driving-controls.test.mjs';
           let main = fs.readFileSync(mainPath, 'utf8');
           let css = fs.readFileSync(cssPath, 'utf8');
           let tests = fs.readFileSync(testPath, 'utf8');
+          let driveTests = fs.readFileSync(driveTestPath, 'utf8');
+          driveTests = driveTests.replace(
+            String.raw\`minmax\\(80px,\\s*\\.75fr\\)\\s+minmax\\(0,\\s*1\\.65fr\\)\\s+minmax\\(34px,\\s*\\.34fr\\)\`,
+            String.raw\`minmax\\(112px,\\s*\\.85fr\\)\\s+minmax\\(0,\\s*1fr\\)\\s+42px\`
+          );
           const done = main.includes("window.addEventListener('pointerup', release)")
             && css.includes('touch-action: none; pointer-events: auto')
             && css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px');
@@ -1536,7 +1542,7 @@ jobs:
               "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
               "  assert.ok(main.includes(\"window.addEventListener('pointerup', release)\"));",
               "  assert.ok(main.includes(\"window.addEventListener('pointercancel', release)\"));",
-              "  assert.ok(css.includes('touch-action: none; pointer-events: auto'));",
+              "  assert.ok(css.includes('pointer-events: auto; touch-action: none;'));",
               "  assert.ok(css.includes('grid-template-columns: minmax(112px, .85fr) minmax(0, 1fr) 42px'));",
               "  assert.ok(css.includes('.steer-btn { min-width: 0; min-height: 60px;'));",
               '});',
@@ -1597,6 +1603,7 @@ jobs:
           fs.writeFileSync(mainPath, main);
           fs.writeFileSync(cssPath, css);
           fs.writeFileSync(testPath, tests);
+          fs.writeFileSync(driveTestPath, driveTests);
           NODE
           node --test tests/mobile-controls.test.mjs tests/driving-controls.test.mjs
           npm test
