@@ -1346,12 +1346,13 @@ jobs:
           driveTests = driveTests.replaceAll('rusthaul-shell-v5', 'rusthaul-shell-v6');
           mobileTests = mobileTests.replaceAll('rusthaul-shell-v5', 'rusthaul-shell-v6');
           const nl = String.fromCharCode(10);
-          const alreadyPatched = sim.includes("input.steerRight ? 1 : 0")
+          const analogSteeringPatched = html.includes('id="stickZone"') && html.includes('id="stickKnob"') && main.includes('function bindSteeringStick() {');
+          const alreadyPatched = analogSteeringPatched || (sim.includes("input.steerRight ? 1 : 0")
             && main.includes("bindHold('steerLeftBtn', 'steerLeft')")
             && main.includes("bindHold('steerRightBtn', 'steerRight')")
             && html.includes('id="steerLeftBtn"')
             && html.includes('id="steerRightBtn"')
-            && css.includes('.steering-pad');
+            && css.includes('.steering-pad'));
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + nl);
 
           if (!driveTests.includes('dedicated steering buttons turn the vehicle while gas is held')) {
@@ -1400,7 +1401,7 @@ jobs:
             '});'
           ].join(nl);
           if (mobileTests.includes(oldStickMobile)) mobileTests = mobileTests.replace(oldStickMobile, newSteerMobile);
-          else if (!mobileTests.includes('directional steering buttons are present and bound as hold controls')) throw new Error('Could not replace the old joystick reset test.');
+          else if (!mobileTests.includes('analog stick is present and bound to live pointer input') && !mobileTests.includes('function bindSteeringStick() {')) throw new Error('Could not replace the old joystick reset test.');
           const oldCompact = [
             "test('compact mobile action controls use a readable two-row grid', () => {",
             "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
