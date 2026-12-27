@@ -1823,7 +1823,7 @@ jobs:
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
