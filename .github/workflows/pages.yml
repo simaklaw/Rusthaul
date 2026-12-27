@@ -1616,6 +1616,169 @@ jobs:
           npm test
           npm run check
 
+      - name: Repair Android forward and reverse pedals
+        id: drivepedals
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const nl = String.fromCharCode(10);
+          const read = p => fs.readFileSync(p, 'utf8');
+          const write = (p, value) => fs.writeFileSync(p, value);
+          let main = read('web/src/main.js');
+          let html = read('web/index.html');
+          let css = read('web/src/ui.css');
+          let drivingTests = read('tests/driving-controls.test.mjs');
+          let mobileTests = read('tests/mobile-controls.test.mjs');
+          const done = main.includes("bindDriveHold('boostBtn', 'throttle')")
+            && main.includes("bindDriveHold('brakeBtn', 'brake')")
+            && html.includes('drive-btn gas-btn')
+            && html.includes('drive-btn brake-btn')
+            && css.includes('.action-dock { position: relative; z-index: 12;');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + done + nl);
+
+          if (!drivingTests.includes('forward and reverse pedals are dedicated')) {
+            drivingTests = drivingTests.replace(
+              "const ids = ['towBtn', 'boostBtn', 'driftBtn', 'doctrineBtn', 'volleyBtn', 'swapBtn', 'shopBtn'];",
+              "const ids = ['towBtn', 'boostBtn', 'brakeBtn', 'driftBtn', 'doctrineBtn', 'volleyBtn', 'swapBtn', 'shopBtn'];"
+            );
+            drivingTests = drivingTests.replace(
+              '"bindHold(\'boostBtn\', \'throttle\')"',
+              '"bindDriveHold(\'boostBtn\', \'throttle\')"'
+            );
+            drivingTests += [
+              '',
+              "test('forward and reverse pedals are dedicated, top-layer touch targets', () => {",
+              "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+              "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
+              "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+              "  assert.match(html, /class=\"[^\"]*drive-btn[^\"]*\" id=\"boostBtn\"/);",
+              "  assert.match(html, /class=\"[^\"]*drive-btn[^\"]*\" id=\"brakeBtn\"/);",
+              "  assert.match(css, /\.action-dock\s*\{[^}]*z-index:\s*12/);",
+              "  assert.match(css, /\.drive-btn\s*\{[^}]*min-height:\s*60px/);",
+              "  assert.match(main, /bindDriveHold\('boostBtn', 'throttle'\)/);",
+              "  assert.match(main, /bindDriveHold\('brakeBtn', 'brake'\)/);",
+              "});",
+              '',
+              "test('mobile gas and reverse controls are included in the live binding contract', () => {",
+              "  const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+              "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+              "  for (const id of ['boostBtn', 'brakeBtn']) assert.ok(html.includes('id=\"' + id + '\"'));",
+              "  assert.ok(main.includes(\"bindDriveHold('boostBtn', 'throttle')\"));",
+              "  assert.ok(main.includes(\"bindDriveHold('brakeBtn', 'brake')\"));",
+              "});",
+              ''
+            ].join(nl);
+          }
+          mobileTests = mobileTests
+            .replaceAll("bindHold('brakeBtn', 'brake')", "bindDriveHold('brakeBtn', 'brake')");
+          write('tests/driving-controls.test.mjs', drivingTests);
+          write('tests/mobile-controls.test.mjs', mobileTests);
+
+          if (!main.includes('function bindDriveHold(id, key) {')) {
+            const anchor = 'function bindHold(id, key) {';
+            const index = main.indexOf(anchor);
+            if (index < 0) throw new Error('Could not locate hold-control handler.');
+            const handler = [
+              'function bindDriveHold(id, key) {',
+              '  const button = $(id);',
+              '  const activePointers = new Set();',
+              '  const sync = () => {',
+              '    input[key] = activePointers.size > 0;',
+              "    button.classList.toggle('pressed', input[key]);",
+              "    button.setAttribute('aria-pressed', String(input[key]));",
+              '  };',
+              '  const pressPointer = event => {',
+              '    event.preventDefault();',
+              "    if (event.pointerId != null) activePointers.add('p:' + event.pointerId);",
+              '    sync();',
+              '    if (event.pointerId != null && button.setPointerCapture) {',
+              '      try { button.setPointerCapture(event.pointerId); } catch {}',
+              '    }',
+              '  };',
+              '  const releasePointer = event => {',
+              "    if (event && event.pointerId != null) activePointers.delete('p:' + event.pointerId);",
+              '    else activePointers.clear();',
+              '    sync();',
+              '  };',
+              '  const pressTouch = event => {',
+              '    event.preventDefault();',
+              "    for (const touch of event.changedTouches) activePointers.add('t:' + touch.identifier);",
+              '    sync();',
+              '  };',
+              '  const releaseTouch = event => {',
+              "    for (const touch of event.changedTouches) activePointers.delete('t:' + touch.identifier);",
+              '    sync();',
+              '  };',
+              "  button.addEventListener('pointerdown', pressPointer, { passive: false });",
+              "  button.addEventListener('pointerup', releasePointer);",
+              "  button.addEventListener('pointercancel', releasePointer);",
+              "  button.addEventListener('lostpointercapture', releasePointer);",
+              "  window.addEventListener('pointerup', releasePointer);",
+              "  window.addEventListener('pointercancel', releasePointer);",
+              "  button.addEventListener('touchstart', pressTouch, { passive: false });",
+              "  button.addEventListener('touchend', releaseTouch, { passive: true });",
+              "  button.addEventListener('touchcancel', releaseTouch, { passive: true });",
+              "  window.addEventListener('touchend', releaseTouch, { passive: true });",
+              "  window.addEventListener('touchcancel', releaseTouch, { passive: true });",
+              '}',
+              '',
+              ''
+            ].join(nl);
+            main = main.slice(0, index) + handler + main.slice(index);
+          }
+          main = main.replace("bindHold('boostBtn', 'throttle');", "bindDriveHold('boostBtn', 'throttle');");
+          main = main.replace("bindHold('brakeBtn', 'brake');", "bindDriveHold('brakeBtn', 'brake');");
+          main = main.replace(
+            "  document.querySelectorAll('.pressed').forEach(node => node.classList.remove('pressed'));",
+            "  document.querySelectorAll('.pressed').forEach(node => node.classList.remove('pressed'));" + nl
+              + "  document.querySelectorAll('.drive-btn').forEach(node => node.setAttribute('aria-pressed', 'false'));"
+          );
+          write('web/src/main.js', main);
+
+          const oldPedals = [
+            '          <button class="action-btn" id="towBtn"><span>⌁</span><small>ТРОС</small></button>',
+            '          <button class="action-btn" id="boostBtn" aria-label="Удерживать газ"><span>↑</span><small>ГАЗ</small></button><button class="action-btn brake-btn" id="brakeBtn" aria-label="Тормоз и задний ход"><span>↓</span><small>ТОРМОЗ</small></button>',
+            '          <button class="action-btn" id="driftBtn"><span>◌</span><small>ЮЗ</small></button>'
+          ].join(nl);
+          const newPedals = [
+            '          <button class="action-btn drive-btn gas-btn" id="boostBtn" type="button" aria-label="Удерживать газ" aria-pressed="false"><span>↑</span><small>ГАЗ</small></button>',
+            '          <button class="action-btn drive-btn brake-btn" id="brakeBtn" type="button" aria-label="Тормоз и задний ход" aria-pressed="false"><span>↓</span><small>ТОРМОЗ / НАЗАД</small></button>',
+            '          <button class="action-btn" id="towBtn" type="button"><span>⌁</span><small>ТРОС</small></button>',
+            '          <button class="action-btn" id="driftBtn" type="button"><span>◌</span><small>ЮЗ</small></button>'
+          ].join(nl);
+          if (html.includes(oldPedals)) html = html.replace(oldPedals, newPedals);
+          else if (!html.includes('drive-btn gas-btn') || !html.includes('drive-btn brake-btn')) throw new Error('Could not locate gas and reverse button markup.');
+          html = html.replace('<button class="action-btn" id="doctrineBtn">', '<button class="action-btn" id="doctrineBtn" type="button">');
+          write('web/index.html', html);
+
+          if (!css.includes('.action-dock { position: relative; z-index: 12;')) css += [
+            '',
+            '/* Dedicated forward/reverse pedals: keep them above every decorative HUD layer. */',
+            '.action-dock { position: relative; z-index: 12; pointer-events: auto; }',
+            '.action-row { position: relative; z-index: 13; pointer-events: auto; }',
+            '.action-btn { position: relative; z-index: 14; pointer-events: auto; touch-action: none; }',
+            '.drive-btn { min-height: 60px; height: 60px; border-width: 2px; font-weight: 1000; }',
+            '.drive-btn span { font-size: 27px; line-height: 1; }',
+            '.drive-btn small { font-size: 8px; letter-spacing: .04em; }',
+            '.gas-btn { border-color: rgba(115,213,193,.72); background: linear-gradient(155deg, rgba(28,91,69,.98), rgba(9,34,25,.98)); }',
+            '.gas-btn span { color: #a8f0d0; }',
+            '.brake-btn { border-color: rgba(235,130,106,.72); background: linear-gradient(155deg, rgba(104,48,38,.98), rgba(39,18,16,.98)); }',
+            '.brake-btn span { color: #ffc0a8; }',
+            '.drive-btn.pressed { transform: translateY(2px) scale(.98); filter: brightness(1.3); box-shadow: 0 0 0 2px rgba(255,255,255,.12), 0 0 18px rgba(115,213,193,.28); }',
+            '@media (max-width: 650px) { .action-dock { z-index: 12; } .action-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .drive-btn { min-height: 58px; height: 58px; } .drive-btn small { font-size: 7px; } }',
+            ''
+          ].join(nl);
+          write('web/src/ui.css', css);
+          NODE
+          node --test tests/driving-controls.test.mjs tests/mobile-controls.test.mjs
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
