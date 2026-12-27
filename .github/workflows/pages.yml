@@ -231,7 +231,7 @@ jobs:
           const alreadyPatched = source.includes('export function getDriveControls(')
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
-            && read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')")
+            && (read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')") || read('web/src/main.js').includes("bindDriveHold('boostBtn', 'throttle')"))
             && read('web/sw.js').includes("rusthaul-shell-v5")
             && read('web/sw.js').includes("'./src/core/controls.js'")
             && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
@@ -317,7 +317,8 @@ jobs:
             "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
             "  const ids = ['towBtn', 'boostBtn', 'driftBtn', 'doctrineBtn', 'volleyBtn', 'swapBtn', 'shopBtn'];",
             "  for (const id of ids) assert.ok(html.includes('id=' + String.fromCharCode(34) + id + String.fromCharCode(34)), id + ' is missing from the control bar');",
-            "  const bindings = [\"bindHold('boostBtn', 'throttle')\", \"bindHold('driftBtn', 'drift')\", \"bindHold('volleyBtn', 'volleyHeld')\", \"$('towBtn').addEventListener('click'\", \"$('doctrineBtn').addEventListener('click'\", \"$('swapBtn').addEventListener('click'\", \"$('shopBtn').addEventListener('click'\"] ;",
+            "  assert.ok(main.includes(\"bindHold('boostBtn', 'throttle')\") || main.includes(\"bindDriveHold('boostBtn', 'throttle')\"));",
+            "  const bindings = [\"bindHold('driftBtn', 'drift')\", \"bindHold('volleyBtn', 'volleyHeld')\", \"$('towBtn').addEventListener('click'\", \"$('doctrineBtn').addEventListener('click'\", \"$('swapBtn').addEventListener('click'\", \"$('shopBtn').addEventListener('click'\"] ;",
             "  for (const binding of bindings) assert.ok(main.includes(binding), binding + ' is not connected');",
             '});',
             '',
@@ -567,7 +568,7 @@ jobs:
               ].join(String.fromCharCode(10))
             );
           }
-          if (!main.includes("bindHold('boostBtn', 'throttle')") || !main.includes('ЦЕЛЬ СЕКТОРА:')
+          if (!(main.includes("bindHold('boostBtn', 'throttle')") || main.includes("bindDriveHold('boostBtn', 'throttle')")) || !main.includes('ЦЕЛЬ СЕКТОРА:')
             || !main.includes('РЯДОМ НЕТ ГРУЗА ДЛЯ ТРОСА. ПОДЪЕДЬ БЛИЖЕ.')
             || !main.includes("$('swapBtn').disabled = aliveUnitsCount < 2;")
             || !main.includes("$('volleyBtn').disabled = state.volleyCooldown > 0;")) {
