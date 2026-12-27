@@ -2176,7 +2176,7 @@ jobs:
             const fast = getSteeringAuthority(200, 200, 1);
             assert.equal(slow, 1);
             assert.ok(cruise < slow && cruise > fast);
-            assert.equal(fast, 0.68);
+            assert.ok(Math.abs(fast - 0.68) < 1e-9);
           });
 
           test('vehicle mass gives light scouts sharper steering than heavy haulers', () => {
@@ -2188,7 +2188,7 @@ jobs:
 
           test('steering authority remains bounded for invalid and out-of-range speed values', () => {
             assert.equal(getSteeringAuthority(-50, 200, 1), 1);
-            assert.equal(getSteeringAuthority(500, 200, 1), 0.68);
+            assert.ok(Math.abs(getSteeringAuthority(500, 200, 1) - 0.68) < 1e-9);
             assert.ok(Number.isFinite(getSteeringAuthority(NaN, 0, NaN)));
           });
           TEST
