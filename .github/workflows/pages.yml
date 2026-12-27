@@ -1459,7 +1459,14 @@ jobs:
             "$('stickZone').addEventListener('pointercancel', endStick);"
           ].join(nl);
           main = main.replace(stickListeners, '');
-          main = main.replace("bindHold('brakeBtn', 'brake');", "bindHold('brakeBtn', 'brake');" + nl + "bindHold('steerLeftBtn', 'steerLeft');" + nl + "bindHold('steerRightBtn', 'steerRight');");
+          const missingSteerBindings = [
+            !main.includes("bindHold('steerLeftBtn', 'steerLeft')") ? "bindHold('steerLeftBtn', 'steerLeft')" : null,
+            !main.includes("bindHold('steerRightBtn', 'steerRight')") ? "bindHold('steerRightBtn', 'steerRight')" : null
+          ].filter(Boolean);
+          if (missingSteerBindings.length) main = main.replace(
+            "bindHold('brakeBtn', 'brake');",
+            "bindHold('brakeBtn', 'brake');" + nl + missingSteerBindings.join(nl) + ";"
+          );
           if (main.includes('stickZone') || main.includes('stickKnob')) throw new Error('Old joystick handlers remain after directional steering migration.');
           if (!main.includes("bindHold('steerLeftBtn', 'steerLeft')") || !main.includes("bindHold('steerRightBtn', 'steerRight')")) throw new Error('Directional steering buttons were not bound.');
           fs.writeFileSync(mainPath, main);
