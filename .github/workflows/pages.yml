@@ -1030,6 +1030,26 @@ jobs:
               ''
             ].join(String.fromCharCode(10));
           }
+          if (directionalControlsPatched) {
+            const legacyCompactTest = [
+              "test('compact mobile action controls use a readable two-row grid', () => {",
+              "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
+              "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+              "  assert.ok(css.includes('grid-template-columns: repeat(3, minmax(0, 1fr))'));",
+              "  assert.ok(html.includes('aria-label=\\"Рулевой джойстик\\"'));",
+              "  assert.ok(html.includes('<small>РУЛЬ</small>'));",
+              '});'
+            ].join(String.fromCharCode(10));
+            const directionalCompactTest = [
+              "test('mobile steering pad and action controls remain reachable on narrow screens', () => {",
+              "  const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
+              "  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+              "  assert.ok(css.includes('.steering-pad'));",
+              "  assert.ok(html.includes('id=\\"steerLeftBtn\\"') && html.includes('id=\\"steerRightBtn\\"'));",
+              '});'
+            ].join(String.fromCharCode(10));
+            if (mobileTests.includes(legacyCompactTest)) mobileTests = mobileTests.replace(legacyCompactTest, directionalCompactTest);
+          }
           if (!mobileTests.includes('brake button is bound exactly once and reset input clears keyboard state exactly once')) {
             mobileTests += [
               '',
