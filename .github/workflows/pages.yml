@@ -1529,7 +1529,7 @@ jobs:
           let driveTests = fs.readFileSync(driveTestPath, 'utf8');
           const slash = String.fromCharCode(92);
           const oldGridPattern = 'minmax' + slash + '(80px,' + slash + 's*' + slash + '.75fr)' + slash + 's+minmax' + slash + '(0,' + slash + 's*1' + slash + '.65fr)' + slash + 's+minmax' + slash + '(34px,' + slash + 's*' + slash + '.34fr)';
-          const newGridPattern = 'minmax' + slash + '(112px,' + slash + 's*' + slash + '.85fr)' + slash + 's+minmax' + slash + '(0,' + slash + 's*1' + slash + 'fr)' + slash + 's+42px';
+          const newGridPattern = 'minmax' + slash + '(112px,' + slash + 's*' + slash + '.85fr)' + slash + 's+minmax' + slash + '(0,' + slash + 's*1fr)' + slash + 's+42px';
           driveTests = driveTests.replace(oldGridPattern, newGridPattern);
           const done = main.includes("window.addEventListener('pointerup', release)")
             && css.includes('pointer-events: auto; touch-action: none;')
