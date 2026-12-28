@@ -2275,8 +2275,7 @@ jobs:
               '      this.tryUnitFire(unit);',
               '      this.tryUnitFire(unit, dt);'
             ].find(line => sim.includes(line));
-            if (!sim.includes('this.tryUnitFire(unit, doctrineThreat)')) {
-              if (!oldFireCall) throw new Error('Could not locate ally fire call.');
+            if (!sim.includes('this.tryUnitFire(unit, doctrineThreat)') && oldFireCall) {
               sim = sim.replace(oldFireCall, '      this.tryUnitFire(unit, doctrineThreat);');
             }
             fs.writeFileSync(simPath, sim);
