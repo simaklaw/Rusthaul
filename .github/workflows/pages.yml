@@ -2218,8 +2218,10 @@ jobs:
               '      ? preferredEnemy',
               "      : this.nearestEnemy(unit, unit.range * (state.modules.includes('ballistics') ? 1.04 : 1));"
             ].join(String.fromCharCode(10));
-            if (!sim.includes(oldFire)) throw new Error('Could not locate unit target selection method.');
-            sim = sim.replace(oldFire, newFire);
+            if (!sim.includes('selectDoctrineThreat(unit, anchor = this.activeUnit())')) {
+              if (!sim.includes(oldFire)) throw new Error('Could not locate unit target selection method.');
+              sim = sim.replace(oldFire, newFire);
+            }
             const oldEscort = [
               '      const escortSlot = escortFormationTarget(escortAnchor, followerSlot);',
               '      let targetX = escortSlot.x;',
