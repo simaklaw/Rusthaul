@@ -2319,6 +2319,146 @@ jobs:
           npm test
           npm run check
 
+      - name: Add distinct AI roles for convoy vehicles
+        id: vehicleroles
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = 'web/src/core/simulation.js';
+          let sim = fs.readFileSync(file, 'utf8');
+          const alreadyPatched = sim.includes('export function selectVehicleRoleThreat(')
+            && sim.includes('export function vehicleRoleDestination(')
+            && sim.includes('this.tryUnitFire(unit, roleThreat ?? doctrineThreat)')
+            && sim.includes('if (state.doctrine !== \'salvage\' && roleDestination)');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
+          if (!alreadyPatched) {
+            const helpers = [
+              '',
+              'const VEHICLE_THREAT_PRIORITY = Object.freeze({ bomber: 260, hunter: 190, rammer: 150, gunner: 85, raider: 55 });',
+              '',
+              'export function selectVehicleRoleThreat(unit, enemies, anchor = unit) {',
+              '  const living = enemies.filter(enemy => enemy.hp > 0);',
+              '  if (!living.length) return null;',
+              '  const score = enemy => {',
+              '    const local = distance(unit.x, unit.y, enemy.x, enemy.y);',
+              '    const anchorDistance = distance(anchor.x, anchor.y, enemy.x, enemy.y);',
+              '    const urgency = VEHICLE_THREAT_PRIORITY[enemy.kind] ?? 0;',
+              "    if (unit.type === 'buggy') {",
+              "      const speedThreat = ['bomber', 'hunter', 'rammer'].includes(enemy.kind) ? 1 : 0;",
+              '      return local + anchorDistance * 0.18 - urgency * 1.15 - speedThreat * 95;',
+              '    }',
+              "    if (unit.type === 'pickup') {",
+              '      const rangePenalty = Math.max(0, local - unit.range * 0.72) * 0.7;',
+              '      return local * 0.42 + anchorDistance * 0.58 + rangePenalty - urgency * 0.52;',
+              '    }',
+              "    if (unit.type === 'haul') return anchorDistance * 0.9 + local * 0.1 - urgency * 0.2;",
+              '    return local - urgency * 0.25;',
+              '  };',
+              '  return living.slice().sort((a, b) => score(a) - score(b))[0];',
+              '}',
+              '',
+              'export function vehicleRoleDestination(unit, anchor, threat, slot = 1) {',
+              '  const side = slot % 2 ? 1 : -1;',
+              "  if (unit.type === 'buggy' && threat) {",
+              '    const lead = 0.42;',
+              '    const predictedX = threat.x + (threat.vx ?? 0) * lead;',
+              '    const predictedY = threat.y + (threat.vy ?? 0) * lead;',
+              '    const angle = Math.atan2(predictedY - unit.y, predictedX - unit.x);',
+              "    return { x: predictedX - Math.cos(angle) * 92, y: predictedY - Math.sin(angle) * 92, mode: 'intercept' };",
+              '  }',
+              "  if (unit.type === 'pickup') return { x: anchor.x - 132, y: anchor.y + side * 118, mode: 'support' };",
+              "  if (unit.type === 'haul') return { x: anchor.x - 188, y: anchor.y + side * 154, mode: 'hold' };",
+              '  return null;',
+              '}',
+              ''
+            ].join(String.fromCharCode(10));
+            const aliveAnchor = 'function aliveUnits(state) {\n  return state.units.filter(unit => unit.hp > 0);\n}\n';
+            if (!sim.includes(aliveAnchor)) throw new Error('Vehicle-role helper insertion anchor not found.');
+            sim = sim.replace(aliveAnchor, aliveAnchor + helpers);
+
+            const doctrineAnchor = '      const doctrineThreat = this.selectDoctrineThreat(unit, escortAnchor);';
+            if (!sim.includes(doctrineAnchor)) throw new Error('Convoy doctrine patch must run before vehicle-role patch.');
+            sim = sim.replace(doctrineAnchor, doctrineAnchor + [
+              '',
+              '      const roleThreats = state.enemies.filter(enemy => enemy.hp > 0',
+              '        && distance(unit.x, unit.y, enemy.x, enemy.y) <= unit.range',
+              '        && this.hasLineOfSight(unit.x, unit.y, enemy.x, enemy.y));',
+              '      const roleThreat = selectVehicleRoleThreat(unit, roleThreats, escortAnchor);',
+              '      const roleDestination = vehicleRoleDestination(unit, escortAnchor, roleThreat, followerSlot);'
+            ].join(String.fromCharCode(10)));
+
+            const updateStart = sim.indexOf('  updateAllies(dt) {');
+            const distanceAnchor = '      const d = distance(unit.x, unit.y, targetX, targetY);';
+            const distanceAt = sim.indexOf(distanceAnchor, updateStart);
+            if (updateStart < 0 || distanceAt < 0) throw new Error('Could not locate convoy ally movement destination.');
+            sim = sim.slice(0, distanceAt) + [
+              "      if (state.doctrine !== 'salvage' && roleDestination) {",
+              '        targetX = roleDestination.x;',
+              '        targetY = roleDestination.y;',
+              '      }',
+              ''
+            ].join(String.fromCharCode(10)) + sim.slice(distanceAt);
+
+            const oldFire = '      this.tryUnitFire(unit, doctrineThreat);';
+            if (!sim.includes(oldFire)) throw new Error('Could not locate doctrine-aware ally fire call.');
+            sim = sim.replace(oldFire, '      this.tryUnitFire(unit, roleThreat ?? doctrineThreat);');
+            fs.writeFileSync(file, sim);
+          }
+          NODE
+          cat > tests/vehicle-roles.test.mjs <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { selectVehicleRoleThreat, vehicleRoleDestination } from '../web/src/core/simulation.js';
+
+          const enemy = (id, kind, x, y, vx = 0, vy = 0) => ({ id, kind, x, y, vx, vy, hp: 100 });
+
+          test('scout intercepts a fast bomber threatening the convoy instead of chasing a nearby raider', () => {
+            const scout = { type: 'buggy', x: 100, y: 100, range: 500 };
+            const anchor = { x: 100, y: 140 };
+            const raider = enemy(1, 'raider', 130, 100);
+            const bomber = enemy(2, 'bomber', 245, 145, -45, 0);
+            assert.equal(selectVehicleRoleThreat(scout, [raider, bomber], anchor).id, bomber.id);
+            const destination = vehicleRoleDestination(scout, anchor, bomber, 1);
+            assert.equal(destination.mode, 'intercept');
+            assert.ok(destination.x < bomber.x);
+          });
+
+          test('pickup takes a support position beside the convoy rather than charging the enemy line', () => {
+            const pickup = { type: 'pickup', x: 500, y: 800, range: 500 };
+            const anchor = { x: 600, y: 780 };
+            const threat = enemy(3, 'gunner', 850, 780);
+            const destination = vehicleRoleDestination(pickup, anchor, threat, 1);
+            assert.equal(destination.mode, 'support');
+            assert.equal(destination.x, 468);
+            assert.equal(destination.y, 898);
+          });
+
+          test('heavy hauler holds a rear flank near the convoy instead of pursuing distant enemies', () => {
+            const hauler = { type: 'haul', x: 300, y: 700, range: 440 };
+            const anchor = { x: 700, y: 780 };
+            const farRaider = enemy(4, 'raider', 1250, 780);
+            assert.equal(selectVehicleRoleThreat(hauler, [farRaider], anchor).id, farRaider.id);
+            const destination = vehicleRoleDestination(hauler, anchor, farRaider, 2);
+            assert.equal(destination.mode, 'hold');
+            assert.equal(destination.x, 512);
+            assert.equal(destination.y, 626);
+            assert.ok(Math.hypot(destination.x - anchor.x, destination.y - anchor.y) < 260);
+          });
+
+          test('destroyed enemies are never selected as vehicle role targets', () => {
+            const scout = { type: 'buggy', x: 0, y: 0, range: 500 };
+            assert.equal(selectVehicleRoleThreat(scout, [{ ...enemy(5, 'bomber', 10, 0), hp: 0 }]), null);
+          });
+          TEST
+          node --test tests/vehicle-roles.test.mjs
+          npm test
+          npm run check
+
       - name: Improve speed-sensitive vehicle handling
         id: handling
         shell: bash
@@ -2415,6 +2555,9 @@ jobs:
           grep -q "rusthaul-shell-v9" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "export function selectVehicleRoleThreat" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "this.tryUnitFire(unit, roleThreat ?? doctrineThreat)" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "scout intercepts a fast bomber" "$VERIFIED_ROOT/tests/vehicle-roles.test.mjs"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           grep -q "threat.y - escortAnchor.y" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "escort threat approach is calculated from the protected truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
@@ -2436,7 +2579,7 @@ jobs:
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
