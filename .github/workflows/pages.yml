@@ -2462,6 +2462,98 @@ jobs:
           npm test
           npm run check
 
+      - name: Introduce coordinated enemy wave tactics
+        id: wavepatterns
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = 'web/src/core/simulation.js';
+          let sim = fs.readFileSync(file, 'utf8');
+          const alreadyPatched = sim.includes('export function getWaveComposition(')
+            && sim.includes('this.spawnEnemy(composition[i], flank)')
+            && sim.includes('spawnEnemy(kind = null, sideOverride = null)');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
+          if (!alreadyPatched) {
+            const priority = 'const VEHICLE_THREAT_PRIORITY = Object.freeze({ bomber: 260, hunter: 190, rammer: 150, gunner: 85, raider: 55 });';
+            if (!sim.includes(priority)) throw new Error('Vehicle-role patch must exist before wave tactics.');
+            const patterns = [
+              "const WAVE_PATTERNS = Object.freeze([",
+              "  Object.freeze(['raider', 'raider', 'gunner']),",
+              "  Object.freeze(['bomber', 'bomber', 'raider']),",
+              "  Object.freeze(['rammer', 'raider', 'gunner']),",
+              "  Object.freeze(['gunner', 'gunner', 'bomber']),",
+              "]);",
+              "",
+              "export function getWaveComposition(sector, waveNumber, enraged = false) {",
+              "  const pattern = WAVE_PATTERNS[((Math.max(0, waveNumber) % WAVE_PATTERNS.length) + WAVE_PATTERNS.length) % WAVE_PATTERNS.length];",
+              "  const composition = [...pattern];",
+              "  if (sector >= 5 && enraged && composition.length < 4) composition.push('bomber');",
+              "  return composition;",
+              "}",
+              ""
+            ].join(String.fromCharCode(10));
+            sim = sim.replace(priority, patterns + priority);
+            const oldWave = [
+              '      const count = Math.min(3, 1 + Math.floor(state.sector / 2) + (state.fort?.rage ? 1 : 0));',
+              '      for (let i = 0; i < count; i += 1) this.spawnEnemy();',
+              '      state.wavesSpawned += 1;'
+            ].join(String.fromCharCode(10));
+            const newWave = [
+              '      const waveNumber = state.wavesSpawned;',
+              '      const composition = getWaveComposition(state.sector, waveNumber, Boolean(state.fort?.rage));',
+              '      const count = Math.min(composition.length, 1 + Math.floor(state.sector / 2) + (state.fort?.rage ? 1 : 0));',
+              '      const flank = waveNumber % 2 === 0 ? 1 : -1;',
+              '      for (let i = 0; i < count; i += 1) this.spawnEnemy(composition[i], flank);',
+              "      const calls = ['РАЗВЕДКА: ГРУППА НАЛЁТЧИКОВ.', 'ВНИМАНИЕ: ПОДРЫВНИКИ НА ПОДХОДЕ!', 'ТАРАННЫЙ ФЛАНГ! ПРИКРОЙ КОЛОННУ.', 'ОГНЕВАЯ ГРУППА ЗАНИМАЕТ ПОЗИЦИИ.'];",
+              "      this.say(calls[waveNumber % calls.length], waveNumber % 4 === 1 ? 'warning' : 'info');",
+              '      state.wavesSpawned += 1;'
+            ].join(String.fromCharCode(10));
+            if (!sim.includes(oldWave)) throw new Error('Could not locate current wave spawn block.');
+            sim = sim.replace(oldWave, newWave);
+            const spawnSignature = '  spawnEnemy(kind = null) {';
+            if (!sim.includes(spawnSignature)) throw new Error('Could not locate enemy spawn method.');
+            sim = sim.replace(spawnSignature, '  spawnEnemy(kind = null, sideOverride = null) {');
+            const sideLine = '    const side = this.rng() < 0.86 ? 1 : -1;';
+            if (!sim.includes(sideLine)) throw new Error('Could not locate enemy spawn flank selection.');
+            sim = sim.replace(sideLine, '    const side = sideOverride === 1 || sideOverride === -1 ? sideOverride : (this.rng() < 0.86 ? 1 : -1);');
+            fs.writeFileSync(file, sim);
+          }
+          NODE
+          cat > tests/wave-composition.test.mjs <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { getWaveComposition, GameSimulation } from '../web/src/core/simulation.js';
+
+          test('wave patterns rotate between recognizable tactical enemy groups', () => {
+            assert.deepEqual(getWaveComposition(1, 0), ['raider', 'raider', 'gunner']);
+            assert.deepEqual(getWaveComposition(2, 1), ['bomber', 'bomber', 'raider']);
+            assert.deepEqual(getWaveComposition(3, 2), ['rammer', 'raider', 'gunner']);
+            assert.deepEqual(getWaveComposition(4, 3), ['gunner', 'gunner', 'bomber']);
+          });
+
+          test('late-sector and enraged waves add pressure without exceeding the wave cap', () => {
+            const late = getWaveComposition(5, 0, true);
+            assert.equal(late.length, 4);
+            assert.equal(late.filter(kind => kind === 'bomber').length, 1);
+            assert.ok(late.every(kind => ['raider', 'gunner', 'rammer', 'bomber'].includes(kind)));
+          });
+
+          test('a coordinated wave spawns its members from the same flank', () => {
+            const sim = new GameSimulation({ seed: 551 });
+            sim.startRun();
+            const spawned = getWaveComposition(1, 0).map(kind => sim.spawnEnemy(kind, 1));
+            assert.ok(spawned.every(enemy => enemy.x > 2200));
+          });
+          TEST
+          node --test tests/wave-composition.test.mjs
+          npm test
+          npm run check
+
       - name: Improve speed-sensitive vehicle handling
         id: handling
         shell: bash
@@ -2582,7 +2674,7 @@ jobs:
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
