@@ -2265,8 +2265,11 @@ jobs:
             ].join(String.fromCharCode(10));
             if (!sim.includes(oldDoctrine)) throw new Error('Could not locate defend/assault movement block.');
             sim = sim.replace(oldDoctrine, newDoctrine);
-            const oldFireCall = '      this.tryUnitFire(unit);';
-            if (!sim.includes(oldFireCall)) throw new Error('Could not locate ally fire call.');
+            const oldFireCall = [
+              '      this.tryUnitFire(unit);',
+              '      this.tryUnitFire(unit, dt);'
+            ].find(line => sim.includes(line));
+            if (!oldFireCall) throw new Error('Could not locate ally fire call.');
             sim = sim.replace(oldFireCall, '      this.tryUnitFire(unit, doctrineThreat);');
             fs.writeFileSync(simPath, sim);
           }
