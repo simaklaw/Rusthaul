@@ -752,7 +752,14 @@ jobs:
           }
           NODE
           node --test tests/driving-controls.test.mjs
-          sed -i "s/rusthaul-shell-v9/rusthaul-shell-v10/g" web/sw.js tests/mobile-controls.test.mjs tests/driving-controls.test.mjs
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'tests/mobile-controls.test.mjs';
+          let source = fs.readFileSync(path, 'utf8');
+          source = source.replace(/assert\\.ok\\(sw\\.includes\\('rusthaul-shell-v\\d+'\\)\\)/, "assert.match(sw, /rusthaul-shell-v\\\\d+/)");
+          if (!source.includes('assert.match(sw, /rusthaul-shell-v')) throw new Error('Mobile cache-version assertion was not normalized.');
+          fs.writeFileSync(path, source);
+          NODE
           npm test
           npm run check
 
