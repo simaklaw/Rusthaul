@@ -2883,13 +2883,14 @@ jobs:
           const fs = require('node:fs');
           const replace = (file, before, after, label) => {
             let source = fs.readFileSync(file, 'utf8');
-            if (file === 'web/src/core/simulation.js' && source.includes('updateExtractionChallenge(dt)') && fs.readFileSync('web/sw.js', 'utf8').includes('rusthaul-shell-v11') && fs.existsSync('tests/extraction-choice.test.mjs')) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=true\n');
             if (source.includes(after)) return source;
             if (!source.includes(before)) throw new Error('Extraction patch anchor missing: ' + label);
             source = source.replace(before, after);
             fs.writeFileSync(file, source);
             return source;
           };
+          const alreadyPatched = fs.readFileSync('web/src/core/simulation.js', 'utf8').includes('updateExtractionChallenge(dt)') && fs.readFileSync('web/sw.js', 'utf8').includes('rusthaul-shell-v11') && fs.existsSync('tests/extraction-choice.test.mjs');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + '\n');
           let sim = fs.readFileSync('web/src/core/simulation.js', 'utf8');
           sim = replace('web/src/core/simulation.js',
             '      radioTimer: 25, boss: null, miniboss: null, objectiveDone: false, hitStop: 0, volleyCharge: 0,',
