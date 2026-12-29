@@ -2871,6 +2871,97 @@ jobs:
           npm test
           npm run check
 
+      - name: Add safe-or-risk extraction choice
+        id: extraction
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const replace = (file, before, after, label) => {
+            let source = fs.readFileSync(file, 'utf8');
+            if (source.includes(after)) return source;
+            if (!source.includes(before)) throw new Error('Extraction patch anchor missing: ' + label);
+            source = source.replace(before, after);
+            fs.writeFileSync(file, source);
+            return source;
+          };
+          let sim = fs.readFileSync('web/src/core/simulation.js', 'utf8');
+          sim = replace('web/src/core/simulation.js',
+            '      radioTimer: 25, boss: null, miniboss: null, objectiveDone: false, hitStop: 0, volleyCharge: 0,',
+            '      radioTimer: 25, boss: null, miniboss: null, objectiveDone: false, extractionOfferShown: false, extractionChallenge: null, extractionBonus: 0, hitStop: 0, volleyCharge: 0,', 'initial extraction state');
+          sim = replace('web/src/core/simulation.js',
+            '    state.objectiveDone = false;\n    state.gate =',
+            '    state.objectiveDone = false;\n    state.extractionOfferShown = false;\n    state.extractionChallenge = null;\n    state.extractionBonus = 0;\n    state.gate =', 'sector extraction reset');
+          sim = replace('web/src/core/simulation.js',
+            "    if (!state || state.phase !== 'playing') return;\n    const delta = clamp(Number(dt) || FIXED, 0, 0.05);",
+            "    if (!state || state.phase !== 'playing' || state.radio?.kind === 'extraction') return;\n    const delta = clamp(Number(dt) || FIXED, 0, 0.05);", 'pause while extraction decision is open');
+          sim = replace('web/src/core/simulation.js',
+            '    this.updateAmbush(delta);\n    this.updateRadio(delta);',
+            '    this.updateAmbush(delta);\n    this.updateExtractionChallenge(delta);\n    this.updateRadio(delta);', 'challenge update loop');
+          sim = replace('web/src/core/simulation.js',
+            "    if (!state?.radio || state.phase !== 'playing') return false;\n    if (choice === 'pay') {",
+            "    if (!state?.radio || state.phase !== 'playing') return false;\n    if (state.radio.kind === 'extraction') {\n      if (choice === 'safe') {\n        state.radio = null;\n        this.say('КОНВОЙ ВЫБРАЛ БЕЗОПАСНУЮ ЭВАКУАЦИЮ.', 'good');\n        this.clearSector();\n        return true;\n      }\n      if (choice === 'risk') {\n        state.radio = null;\n        state.extractionChallenge = { phase: 'warning', timer: 2.6 };\n        state.extractionBonus = 130;\n        this.say('РИСКОВАННАЯ ЭВАКУАЦИЯ: ЗАСАДА ЧЕРЕЗ 3 СЕКУНДЫ. ДЕРЖИ КОЛОННУ!', 'danger');\n        return true;\n      }\n      return false;\n    }\n    if (choice === 'pay') {", 'extraction choice resolution');
+          sim = replace('web/src/core/simulation.js',
+            '    if (state.gate.open && distance(active.x, active.y, state.gate.x, state.gate.y) < 112) this.clearSector();\n  }\n\n  clearSector() {',
+            "    if (state.gate.open && distance(active.x, active.y, state.gate.x, state.gate.y) < 112\n      && !state.extractionOfferShown && !state.extractionChallenge) {\n      state.extractionOfferShown = true;\n      state.radio = {\n        kind: 'extraction',\n        title: 'ЭВАКУАЦИЯ · ВЫБОР КОМАНДИРА',\n        text: 'Ворота открыты. Можно уйти сейчас и сохранить добычу — или задержаться ради дополнительного груза. Разведка засекла движение на фланге.',\n        choices: [\n          { id: 'safe', label: 'БЕЗОПАСНЫЙ ВЫХОД', detail: 'Забрать обычную награду и перейти дальше', cost: 0 },\n          { id: 'risk', label: 'РИСКНУТЬ РАДИ ДОБЫЧИ', detail: '+130 лома, но впереди 18 секунд боя с засадой', cost: 0 },\n        ],\n      };\n    }\n  }\n\n  updateExtractionChallenge(dt) {\n    const state = this.state;\n    const challenge = state?.extractionChallenge;\n    if (!challenge || state.phase !== 'playing') return;\n    challenge.timer -= dt;\n    if (challenge.phase === 'warning' && challenge.timer <= 0) {\n      challenge.phase = 'holdout';\n      challenge.timer = 18;\n      const flank = state.wavesSpawned % 2 === 0 ? -1 : 1;\n      this.spawnEnemy('raider', flank);\n      this.spawnEnemy('gunner', flank);\n      this.spawnEnemy('bomber', flank);\n      state.wavesSpawned += 1;\n      this.say('ЗАСАДА НА ВЫХОДЕ! УДЕРЖИ КОЛОННУ 18 СЕКУНД.', 'danger');\n      return;\n    }\n    if (challenge.phase === 'holdout' && challenge.timer <= 0) {\n      state.extractionChallenge = null;\n      state.enemies = state.enemies.filter(enemy => enemy.kind === 'hunter' && enemy.hp > 0);\n      this.say('ЗАСАДА ОТБИТА. ДОПОЛНИТЕЛЬНАЯ ДОБЫЧА ЗАБРАНА.', 'good');\n      this.clearSector();\n    }\n  }\n\n  clearSector() {", 'extraction decision and timed ambush');
+          sim = replace('web/src/core/simulation.js',
+            '    const reward = sectorReward(state.sector, state.kills, DIFFICULTIES[this.difficulty].reward);',
+            '    const reward = sectorReward(state.sector, state.kills, DIFFICULTIES[this.difficulty].reward) + (state.extractionBonus ?? 0);', 'extraction reward');
+          sim = replace('web/src/core/simulation.js',
+            '    state.lastReward = { scrap: reward, stars };',
+            '    state.lastReward = { scrap: reward, stars, extractionBonus: state.extractionBonus ?? 0 };', 'extraction reward report');
+          const cache = [
+            ['web/sw.js', 'rusthaul-shell-v10', 'rusthaul-shell-v11'],
+            ['tests/driving-controls.test.mjs', 'rusthaul-shell-v10', 'rusthaul-shell-v11'],
+            ['tests/mobile-controls.test.mjs', 'rusthaul-shell-v10', 'rusthaul-shell-v11']
+          ];
+          for (const [file, before, after] of cache) replace(file, before, after, 'offline cache version in ' + file);
+          let core = fs.readFileSync('tests/core.test.mjs', 'utf8');
+          core = core.replace("  lead.x = sim.state.gate.x;\n  sim.checkObjective();\n  assert.equal(sim.state.phase, 'intermission');", "  lead.x = sim.state.gate.x;\n  sim.checkObjective();\n  assert.equal(sim.state.radio?.kind, 'extraction');\n  assert.equal(sim.chooseRadio('safe'), true);\n  assert.equal(sim.state.phase, 'intermission');");
+          core = core.replace("    sim.checkObjective();\n    if (sector < 5) {", "    sim.checkObjective();\n    assert.equal(sim.state.radio?.kind, 'extraction');\n    assert.equal(sim.chooseRadio('safe'), true);\n    if (sector < 5) {");
+          fs.writeFileSync('tests/core.test.mjs', core);
+          NODE
+          cat > tests/extraction-choice.test.mjs <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { GameSimulation } from '../web/src/core/simulation.js';
+          function openGateAtPlayer(sim) {
+            const lead = sim.activeUnit();
+            sim.state.gate.open = true;
+            lead.x = sim.state.gate.x;
+            lead.y = sim.state.gate.y;
+            sim.checkObjective();
+          }
+          test('open gate presents one extraction decision instead of auto-clearing', () => {
+            const sim = new GameSimulation({ seed: 601 }); sim.startRun(); openGateAtPlayer(sim);
+            assert.equal(sim.state.phase, 'playing'); assert.equal(sim.state.radio.kind, 'extraction');
+            assert.equal(sim.state.radio.choices.length, 2); sim.checkObjective(); assert.equal(sim.state.radio.choices.length, 2);
+          });
+          test('safe extraction secures standard reward and advances', () => {
+            const sim = new GameSimulation({ seed: 602 }); sim.startRun(); openGateAtPlayer(sim); const before = sim.state.scrap;
+            assert.equal(sim.chooseRadio('safe'), true); assert.equal(sim.state.phase, 'intermission');
+            assert.ok(sim.state.scrap > before); assert.equal(sim.state.lastReward.extractionBonus, 0);
+          });
+          test('risk extraction warns, launches a coordinated ambush and pays its bonus after survival', () => {
+            const sim = new GameSimulation({ seed: 603 }); sim.startRun(); openGateAtPlayer(sim);
+            assert.equal(sim.chooseRadio('risk'), true); assert.equal(sim.state.extractionChallenge.phase, 'warning'); assert.equal(sim.state.enemies.length, 0);
+            sim.updateExtractionChallenge(2.7); assert.equal(sim.state.extractionChallenge.phase, 'holdout');
+            assert.deepEqual(sim.state.enemies.map(enemy => enemy.kind), ['raider', 'gunner', 'bomber']);
+            sim.updateExtractionChallenge(18.1); assert.equal(sim.state.phase, 'intermission'); assert.equal(sim.state.lastReward.extractionBonus, 130);
+          });
+          test('risk challenge cannot be started twice by revisiting the exit', () => {
+            const sim = new GameSimulation({ seed: 604 }); sim.startRun(); openGateAtPlayer(sim); sim.chooseRadio('risk'); sim.checkObjective();
+            assert.equal(sim.state.radio, null); assert.equal(sim.state.extractionChallenge.phase, 'warning');
+          });
+          TEST
+          grep -q "rusthaul-shell-v11" web/sw.js
+          node --test tests/extraction-choice.test.mjs
+          npm test
+          npm run check
       - name: Improve speed-sensitive vehicle handling
         id: handling
         shell: bash
