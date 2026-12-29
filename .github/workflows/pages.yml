@@ -2991,6 +2991,107 @@ jobs:
           node --test tests/extraction-choice.test.mjs
           npm test
           npm run check
+      - name: Add strategic route fork choices
+        id: routechoice
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const replace = (file, before, after, label) => {
+            let source = fs.readFileSync(file, 'utf8');
+            if (source.includes(after)) return source;
+            if (!source.includes(before)) throw new Error('Route-choice patch anchor missing: ' + label);
+            source = source.replace(before, after);
+            fs.writeFileSync(file, source);
+            return source;
+          };
+          const alreadyPatched = fs.readFileSync('web/src/core/simulation.js', 'utf8').includes('updateRouteChallenge(dt)') && fs.readFileSync('web/sw.js', 'utf8').includes('rusthaul-shell-v12') && fs.existsSync('tests/route-choice.test.mjs');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + '\n');
+          let sim = fs.readFileSync('web/src/core/simulation.js', 'utf8');
+          sim = replace('web/src/core/simulation.js',
+            'extractionBonus: 0, hitStop: 0, volleyCharge: 0,',
+            "extractionBonus: 0, routePlan: 'standard', routeBonus: 0, routeChallenge: null, hitStop: 0, volleyCharge: 0,", 'route state');
+          sim = replace('web/src/core/simulation.js',
+            '    state.extractionBonus = 0;\n    state.gate =',
+            "    state.extractionBonus = 0;\n    state.routePlan = 'standard';\n    state.routeBonus = 0;\n    state.routeChallenge = null;\n    state.gate =", 'route reset');
+          sim = replace('web/src/core/simulation.js',
+            "    if (!state || state.phase !== 'playing' || state.radio?.kind === 'extraction') return;",
+            "    if (!state || state.phase !== 'playing' || state.radio) return;", 'pause for all radio decisions');
+          sim = replace('web/src/core/simulation.js',
+            '    this.updateExtractionChallenge(delta);\n    this.updateRadio(delta);',
+            '    this.updateExtractionChallenge(delta);\n    this.updateRouteChallenge(delta);\n    this.updateRadio(delta);', 'route challenge update');
+          sim = replace('web/src/core/simulation.js',
+            "    if (state.radio.kind === 'extraction') {",
+            "    if (state.radio.kind === 'route') {\n      if (choice === 'supply') {\n        state.routePlan = 'supply';\n        state.fuel = Math.min(state.maxFuel, state.fuel + 26);\n        aliveUnits(state).forEach(unit => { unit.hp = Math.min(unit.maxHp, unit.hp + unit.maxHp * 0.08); });\n        this.say('МАРШРУТ СНАБЖЕНИЯ: +26 ТОПЛИВА И ПОЛЕВОЙ РЕМОНТ 8%.', 'good');\n      } else if (choice === 'quarry') {\n        state.routePlan = 'quarry';\n        state.routeBonus = 0;\n        state.routeChallenge = { phase: 'warning', timer: 2.8, enemyIds: [] };\n        this.say('СТАРЫЙ КАРЬЕР: ЗАСАДА НА ПОДЪЕЗДЕ. УНИЧТОЖЬ ВСЮ ГРУППУ ДЛЯ ДОБЫЧИ.', 'danger');\n      } else return false;\n      state.radio = null;\n      state.radioDone = true;\n      return true;\n    }\n    if (state.radio.kind === 'extraction') {", 'route choice resolution');
+          sim = replace('web/src/core/simulation.js',
+            '  updateExtractionChallenge(dt) {',
+            "  updateRouteChallenge(dt) {\n    const state = this.state;\n    const challenge = state?.routeChallenge;\n    if (!challenge || state.phase !== 'playing') return;\n    if (challenge.phase === 'warning') {\n      challenge.timer -= dt;\n      if (challenge.timer <= 0) {\n        challenge.phase = 'active';\n        const flank = state.wavesSpawned % 2 === 0 ? 1 : -1;\n        challenge.enemyIds = ['raider', 'gunner', 'bomber'].map(kind => this.spawnEnemy(kind, flank).id);\n        state.wavesSpawned += 1;\n        this.say('КАРЬЕРНАЯ ЗАСАДА! УНИЧТОЖЬ ВСЕ ТРИ ЦЕЛИ — И ЗАБЕРИ +90 ЛОМА.', 'danger');\n      }\n      return;\n    }\n    if (challenge.phase === 'active' && challenge.enemyIds.every(id => !state.enemies.some(enemy => enemy.id === id && enemy.hp > 0))) {\n      challenge.phase = 'cleared';\n      state.routeBonus = 90;\n      this.say('КАРЬЕР ЗАЧИЩЕН. ДОБЫЧА +90 ЛОМА БУДЕТ ВЫДАНА ПРИ ЭВАКУАЦИИ.', 'good');\n    }\n  }\n\n  updateExtractionChallenge(dt) {", 'route ambush challenge');
+          sim = replace('web/src/core/simulation.js',
+            ' + (state.extractionBonus ?? 0);',
+            ' + (state.extractionBonus ?? 0) + (state.routeBonus ?? 0);', 'route payout');
+          sim = replace('web/src/core/simulation.js',
+            'state.lastReward = { scrap: reward, stars, extractionBonus: state.extractionBonus ?? 0 };',
+            'state.lastReward = { scrap: reward, stars, extractionBonus: state.extractionBonus ?? 0, routeBonus: state.routeBonus ?? 0 };', 'route reward report');
+          sim = replace('web/src/core/simulation.js',
+            "    this.say(`МОДУЛЬ УСТАНОВЛЕН: ${module.name}. ВПЕРЁД, СЕКТОР ${state.sector}.`, 'good');\n    return true;",
+            "    state.radio = {\n      kind: 'route',\n      title: 'РАЗВИЛКА · ВЫБЕРИ МАРШРУТ',\n      text: 'Разведка обнаружила два пути. Трасса снабжения безопаснее, старый карьер опасен, но там осталась ценная добыча.',\n      choices: [\n        { id: 'supply', label: 'ТРАССА СНАБЖЕНИЯ', detail: '+26 топлива и полевой ремонт конвоя на 8%', cost: 0 },\n        { id: 'quarry', label: 'СТАРЫЙ КАРЬЕР', detail: 'Засада из трёх врагов. +90 лома, если уничтожить всех', cost: 0 },\n      ],\n    };\n    this.say(`МОДУЛЬ УСТАНОВЛЕН: ${module.name}. ВПЕРЁД, СЕКТОР ${state.sector}.`, 'good');\n    return true;", 'route fork prompt');
+          let core = fs.readFileSync('tests/core.test.mjs', 'utf8');
+          core = core.replace("  assert.equal(sim.chooseModule(sim.state.moduleOptions[0].id), true);\n  const retained", "  assert.equal(sim.chooseModule(sim.state.moduleOptions[0].id), true);\n  assert.equal(sim.chooseRadio('supply'), true);\n  const retained");
+          core = core.replace("      assert.equal(sim.chooseModule(sim.state.moduleOptions[0].id), true);\n      assert.equal(sim.state.phase, 'playing');", "      assert.equal(sim.chooseModule(sim.state.moduleOptions[0].id), true);\n      assert.equal(sim.state.radio?.kind, 'route');\n      assert.equal(sim.chooseRadio('supply'), true);\n      assert.equal(sim.state.phase, 'playing');");
+          core = core.replace("    assert.equal(sim.chooseModule(id), true);\n    if (sim.state.sector < 5) sim.state.phase = 'intermission';", "    assert.equal(sim.chooseModule(id), true);\n    assert.equal(sim.chooseRadio('supply'), true);\n    if (sim.state.sector < 5) sim.state.phase = 'intermission';");
+          fs.writeFileSync('tests/core.test.mjs', core);
+          NODE
+          cat > tests/route-choice.test.mjs <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { GameSimulation } from '../web/src/core/simulation.js';
+          function nextSector(sim) {
+            sim.state.phase = 'intermission';
+            sim.state.moduleOptions = [{ id: 'field-test', name: 'Полевой тест', apply: {} }];
+            assert.equal(sim.chooseModule('field-test'), true);
+          }
+          test('new sector opens a route decision and pauses the simulation', () => {
+            const sim = new GameSimulation({ seed: 701 }); sim.startRun(); nextSector(sim);
+            assert.equal(sim.state.radio.kind, 'route');
+            const elapsed = sim.state.elapsed; sim.step(1 / 60, { throttle: true });
+            assert.equal(sim.state.elapsed, elapsed); assert.equal(sim.state.radio.choices.length, 2);
+          });
+          test('supply route grants fuel and field repairs without an ambush', () => {
+            const sim = new GameSimulation({ seed: 702 }); sim.startRun(); nextSector(sim);
+            sim.state.fuel = 30; const unit = sim.activeUnit(); unit.hp = unit.maxHp * 0.5;
+            assert.equal(sim.chooseRadio('supply'), true); assert.equal(sim.state.routePlan, 'supply');
+            assert.equal(sim.state.fuel, 56); assert.ok(unit.hp > unit.maxHp * 0.5); assert.equal(sim.state.routeChallenge, null);
+          });
+          test('quarry route only awards bonus after all three ambush enemies are destroyed', () => {
+            const sim = new GameSimulation({ seed: 703 }); sim.startRun(); nextSector(sim); sim.chooseRadio('quarry');
+            assert.equal(sim.state.routeBonus, 0); sim.updateRouteChallenge(2.9);
+            const ids = sim.state.routeChallenge.enemyIds; assert.equal(ids.length, 3);
+            assert.deepEqual(sim.state.enemies.map(enemy => enemy.kind), ['raider', 'gunner', 'bomber']);
+            sim.state.enemies = sim.state.enemies.filter(enemy => !ids.includes(enemy.id)); sim.updateRouteChallenge(1 / 60);
+            assert.equal(sim.state.routeChallenge.phase, 'cleared'); assert.equal(sim.state.routeBonus, 90);
+          });
+          test('abandoning quarry ambush does not grant the salvage bonus', () => {
+            const sim = new GameSimulation({ seed: 704 }); sim.startRun(); nextSector(sim); sim.chooseRadio('quarry');
+            sim.updateRouteChallenge(3); assert.equal(sim.state.routeBonus, 0); assert.equal(sim.state.routeChallenge.phase, 'active');
+          });
+          TEST
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
+            const source = fs.readFileSync(file, 'utf8');
+            if (source.includes('rusthaul-shell-v12')) continue;
+            if (!source.includes('rusthaul-shell-v11')) throw new Error('Expected v11 offline cache reference in ' + file);
+            fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v11', 'rusthaul-shell-v12'));
+          }
+          NODE
+          grep -q "rusthaul-shell-v12" web/sw.js
+          node --test tests/route-choice.test.mjs
+          npm test
+          npm run check
       - name: Improve speed-sensitive vehicle handling
         id: handling
         shell: bash
@@ -3102,6 +3203,10 @@ jobs:
           grep -q "БЕЗОПАСНЫЙ ВЫХОД" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "risk extraction warns" "$VERIFIED_ROOT/tests/extraction-choice.test.mjs"
           grep -q "rusthaul-shell-v11" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "updateRouteChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "СТАРЫЙ КАРЬЕР" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "quarry route only awards bonus" "$VERIFIED_ROOT/tests/route-choice.test.mjs"
+          grep -q "rusthaul-shell-v12" "$VERIFIED_ROOT/web/sw.js"
           grep -q "scout intercepts a fast bomber" "$VERIFIED_ROOT/tests/vehicle-roles.test.mjs"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           grep -q "threat.y - escortAnchor.y" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -3124,7 +3229,7 @@ jobs:
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
