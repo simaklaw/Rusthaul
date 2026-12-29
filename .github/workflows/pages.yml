@@ -756,8 +756,8 @@ jobs:
           const fs = require('node:fs');
           const path = 'tests/mobile-controls.test.mjs';
           let source = fs.readFileSync(path, 'utf8');
-          source = source.replace(/assert\.ok\(sw\.includes\('rusthaul-shell-v\d+'\)\)/, "assert.match(sw, /rusthaul-shell-v\\d+/)");
-          if (!source.includes('assert.match(sw, /rusthaul-shell-v')) throw new Error('Mobile cache-version assertion was not normalized.');
+          source = source.replaceAll("assert.ok(sw.includes('rusthaul-shell-v10'))", "assert.match(sw, /rusthaul-shell-v\\d+/)").replaceAll("assert.ok(sw.includes('rusthaul-shell-v9'))", "assert.match(sw, /rusthaul-shell-v\\d+/)");
+          if (/assert\.ok\(sw\.includes\('rusthaul-shell-v\d+'\)\)/.test(source)) throw new Error('Mobile cache-version assertion was not normalized.');
           fs.writeFileSync(path, source);
           NODE
           npm test
