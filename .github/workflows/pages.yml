@@ -3202,7 +3202,7 @@ jobs:
           grep -q "updateExtractionChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "БЕЗОПАСНЫЙ ВЫХОД" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "risk extraction warns" "$VERIFIED_ROOT/tests/extraction-choice.test.mjs"
-          grep -q "rusthaul-shell-v11" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v12" "$VERIFIED_ROOT/web/sw.js"
           grep -q "updateRouteChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "СТАРЫЙ КАРЬЕР" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "quarry route only awards bonus" "$VERIFIED_ROOT/tests/route-choice.test.mjs"
