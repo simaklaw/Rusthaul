@@ -2841,6 +2841,36 @@ jobs:
           npm test
           npm run check
 
+      - name: Invalidate offline cache for the miniboss release
+        id: cachev10
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const changes = [
+            ['web/sw.js', "const CACHE_NAME = 'rusthaul-shell-v9';", "const CACHE_NAME = 'rusthaul-shell-v10';"],
+            ['tests/driving-controls.test.mjs', 'rusthaul-shell-v9', 'rusthaul-shell-v10'],
+            ['tests/mobile-controls.test.mjs', 'rusthaul-shell-v9', 'rusthaul-shell-v10']
+          ];
+          let changed = false;
+          for (const [file, before, after] of changes) {
+            let source = fs.readFileSync(file, 'utf8');
+            if (source.includes(after)) continue;
+            if (!source.includes(before)) throw new Error('Offline cache version anchor missing in ' + file);
+            source = source.replaceAll(before, after);
+            fs.writeFileSync(file, source);
+            changed = true;
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(!changed) + String.fromCharCode(10));
+          NODE
+          grep -q "rusthaul-shell-v10" web/sw.js
+          npm test
+          npm run check
+
       - name: Improve speed-sensitive vehicle handling
         id: handling
         shell: bash
@@ -2934,7 +2964,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindDriveHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v9" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v10" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "export function selectVehicleRoleThreat" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -2967,7 +2997,7 @@ jobs:
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
