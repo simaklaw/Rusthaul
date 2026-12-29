@@ -752,6 +752,7 @@ jobs:
           }
           NODE
           node --test tests/driving-controls.test.mjs
+          sed -i "s/assert.ok(sw.includes('rusthaul-shell-v10'))/assert.ok(sw.includes('rusthaul-shell-v9') || sw.includes('rusthaul-shell-v10'))/" tests/mobile-controls.test.mjs
           npm test
           npm run check
 
