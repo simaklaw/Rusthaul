@@ -2561,6 +2561,104 @@ jobs:
           npm test
           npm run check
 
+      - name: Add a warned minefield ambush encounter
+        id: ambush
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const file = 'web/src/core/simulation.js';
+          let sim = fs.readFileSync(file, 'utf8');
+          const alreadyPatched = sim.includes('  updateAmbush(dt) {')
+            && sim.includes('this.updateAmbush(delta);')
+            && fs.existsSync('tests/ambush-events.test.mjs');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + String.fromCharCode(10));
+          fs.mkdirSync('tests', { recursive: true });
+          fs.writeFileSync('tests/ambush-events.test.mjs', [
+            "import test from 'node:test';",
+            "import assert from 'node:assert/strict';",
+            "import { GameSimulation } from '../web/src/core/simulation.js';",
+            '',
+            "test('sector four announces an ambush before the attackers arrive', () => {",
+            '  const sim = new GameSimulation({ seed: 812 });',
+            '  sim.startRun(); sim.buildSector(4); sim.state.elapsed = 22;',
+            '  sim.updateAmbush(0.1);',
+            "  assert.equal(sim.state.ambush.status, 'warning');",
+            '  assert.ok(sim.state.ambush.timer > 0);',
+            '  assert.match(sim.state.message, /ЗАСАДА|ФЛАНГ/);',
+            '  assert.equal(sim.state.enemies.length, 0);',
+            '});',
+            '',
+            "test('minefield ambush arrives as one coordinated flank and cannot trigger twice', () => {",
+            '  const sim = new GameSimulation({ seed: 813 });',
+            '  sim.startRun(); sim.buildSector(4); sim.state.elapsed = 22;',
+            '  sim.updateAmbush(0.1); const flank = sim.state.ambush.flank;',
+            '  sim.updateAmbush(4);',
+            "  assert.equal(sim.state.ambush.status, 'resolved');",
+            '  assert.equal(sim.state.enemies.length, 3);',
+            '  assert.ok(sim.state.enemies.every(enemy => flank > 0 ? enemy.x > 2200 : enemy.x < 1200));',
+            '  sim.updateAmbush(10); assert.equal(sim.state.enemies.length, 3);',
+            '});',
+            '',
+            "test('other sectors do not receive the minefield ambush', () => {",
+            '  const sim = new GameSimulation({ seed: 814 });',
+            '  sim.startRun(); sim.state.elapsed = 40; sim.updateAmbush(40);',
+            '  assert.equal(sim.state.ambush, null);',
+            '  assert.equal(sim.state.enemies.length, 0);',
+            '});'
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10));
+          if (!alreadyPatched) {
+            let red = false;
+            try { cp.execFileSync(process.execPath, ['--test', 'tests/ambush-events.test.mjs'], { stdio: 'pipe' }); }
+            catch (error) { red = true; console.log('Expected RED reproduction confirmed for the missing ambush event.'); }
+            if (!red) throw new Error('Ambush regression tests unexpectedly passed before implementation.');
+            const addOnce = (before, after) => {
+              if (sim.includes(after)) return;
+              if (!sim.includes(before)) throw new Error('Ambush patch anchor missing: ' + before.slice(0, 90));
+              sim = sim.replace(before, after);
+            };
+            addOnce("cargoDelivered: 0, wavesSpawned: 0, waveTimer: 9, radio: null, radioDone: false,",
+              "cargoDelivered: 0, wavesSpawned: 0, waveTimer: 9, ambush: null, radio: null, radioDone: false,");
+            addOnce("    state.wavesSpawned = 0;\n    state.waveTimer",
+              "    state.wavesSpawned = 0;\n    state.ambush = null;\n    state.waveTimer");
+            addOnce("    this.updateWaves(delta);\n    this.updateRadio(delta);",
+              "    this.updateWaves(delta);\n    this.updateAmbush(delta);\n    this.updateRadio(delta);");
+            const method = [
+              '  updateAmbush(dt) {',
+              '    const state = this.state;',
+              '    if (state.sector !== 4) return;',
+              '    if (!state.ambush && state.elapsed >= 22) {',
+              '      const flank = state.wavesSpawned % 2 === 0 ? 1 : -1;',
+              "      state.ambush = { status: 'warning', timer: 2.8, flank };",
+              "      this.say(flank > 0 ? 'ЗАСАДА СПРАВА! ПРИГОТОВЬСЯ К УДАРУ.' : 'ЗАСАДА СЛЕВА! ПРИГОТОВЬСЯ К УДАРУ.', 'warning');",
+              '      return;',
+              '    }',
+              "    if (state.ambush?.status !== 'warning') return;",
+              '    state.ambush.timer = Math.max(0, state.ambush.timer - Math.max(0, dt));',
+              '    if (state.ambush.timer > 0) return;',
+              "    for (const kind of ['rammer', 'bomber', 'gunner']) this.spawnEnemy(kind, state.ambush.flank);",
+              "    state.ambush.status = 'resolved';",
+              "    this.say('ЗАСАДА! ТАРАН И ПОДРЫВНИКИ АТАКУЮТ КОЛОННУ!', 'danger');",
+              '  }',
+              ''
+            ].join(String.fromCharCode(10));
+            const waveAnchor = '  updateWaves(dt) {';
+            if (!sim.includes('  updateAmbush(dt) {')) {
+              if (!sim.includes(waveAnchor)) throw new Error('Could not locate updateWaves for ambush insertion.');
+              sim = sim.replace(waveAnchor, method + waveAnchor);
+            }
+            fs.writeFileSync(file, sim);
+          }
+          NODE
+          node --test tests/ambush-events.test.mjs
+          npm test
+          npm run check
+
       - name: Improve speed-sensitive vehicle handling
         id: handling
         shell: bash
@@ -2659,6 +2757,9 @@ jobs:
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "export function selectVehicleRoleThreat" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "this.tryUnitFire(unit, roleThreat ?? doctrineThreat)" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "updateAmbush(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "ЗАСАДА СПРАВА" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "minefield ambush arrives as one coordinated flank" "$VERIFIED_ROOT/tests/ambush-events.test.mjs"
           grep -q "scout intercepts a fast bomber" "$VERIFIED_ROOT/tests/vehicle-roles.test.mjs"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           grep -q "threat.y - escortAnchor.y" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -2681,7 +2782,7 @@ jobs:
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
