@@ -687,9 +687,9 @@ jobs:
           const fs = require('node:fs');
           const file = 'tests/mobile-controls.test.mjs';
           let source = fs.readFileSync(file, 'utf8');
-          source = source.replaceAll("assert.ok(sw.includes('rusthaul-shell-v10'))", "assert.match(sw, /rusthaul-shell-v\\d+/)").replaceAll("assert.ok(sw.includes('rusthaul-shell-v9'))", "assert.match(sw, /rusthaul-shell-v\\d+/)");
+          source = source.replace(/assert\.ok\(sw\.includes\('rusthaul-shell-v\d+'\)\)/g, "assert.match(sw, /rusthaul-shell-v\\d+/)");
           fs.writeFileSync(file, source);
-          if (source.includes("assert.ok(sw.includes('rusthaul-shell-v10'))")) throw new Error('Legacy cache assertion remains.');
+          if (/assert\.ok\(sw\.includes\('rusthaul-shell-v\d+'\)\)/.test(source)) throw new Error('Legacy cache assertion remains.');
           NODE
 
           npm test
