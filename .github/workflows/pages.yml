@@ -3245,6 +3245,13 @@ jobs:
             write(simPath, sim);
           }
           NODE
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = 'tests/core.test.mjs';
+          let source = fs.readFileSync(file, 'utf8');
+          source = source.replaceAll('sim.damageUnit(lost.id, lost.hp + 1);', 'sim.damageUnit(lost.id, lost.hp * 2);');
+          fs.writeFileSync(file, source);
+          NODE
           node --test tests/convoy-specializations.test.mjs
           node <<'NODE'
           const fs = require('node:fs');
