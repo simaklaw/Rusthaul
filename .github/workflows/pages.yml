@@ -3168,6 +3168,95 @@ jobs:
           npm test
           npm run check
 
+      - name: Add convoy role specializations
+        id: rolespecial
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          let sim = fs.readFileSync(simPath, 'utf8');
+          const read = p => fs.readFileSync(p, 'utf8');
+          const write = (p, s) => fs.writeFileSync(p, s);
+          const already = sim.includes('getSupportReloadMultiplier(unit)')
+            && sim.includes('getHaulGuardMultiplier(unit)')
+            && sim.includes('getCommandVolleyMultiplier()');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
+          write('tests/convoy-specializations.test.mjs', [
+            "import test from 'node:test';",
+            "import assert from 'node:assert/strict';",
+            "import { GameSimulation } from '../web/src/core/simulation.js';",
+            "const sim = () => { const game = new GameSimulation({ seed: 991 }); game.startRun(); return game; };",
+            "test('pickup support accelerates allied reload only inside its support radius', () => {",
+            "  const game = sim(); const pickup = game.makeVehicle('pickup', 500, 500); const ally = game.makeVehicle('rig', 600, 500);",
+            "  game.state.units = [pickup, ally]; assert.equal(game.getSupportReloadMultiplier(ally), 1.16);",
+            "  ally.x = 900; assert.equal(game.getSupportReloadMultiplier(ally), 1);",
+            "});",
+            "test('heavy hauler protects nearby allies but not distant vehicles or itself', () => {",
+            "  const game = sim(); const haul = game.makeVehicle('haul', 500, 500); const ally = game.makeVehicle('rig', 620, 500);",
+            "  game.state.units = [haul, ally]; assert.equal(game.getHaulGuardMultiplier(ally), 0.82);",
+            "  assert.equal(game.getHaulGuardMultiplier(haul), 1); ally.x = 900; assert.equal(game.getHaulGuardMultiplier(ally), 1);",
+            "});",
+            "test('command rig boosts the coordinated convoy volley while alive', () => {",
+            "  const game = sim(); assert.equal(game.getCommandVolleyMultiplier(), 1.12);",
+            "  game.state.units.find(unit => unit.type === 'rig').hp = 0; assert.equal(game.getCommandVolleyMultiplier(), 1);",
+            "});"
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10));
+          if (!already) {
+            let red = false;
+            try { cp.execFileSync(process.execPath, ['--test', 'tests/convoy-specializations.test.mjs'], { stdio: 'pipe' }); }
+            catch (error) { red = true; console.log('Expected RED reproduction confirmed.'); }
+            if (!red) throw new Error('Specialization tests unexpectedly passed before implementation.');
+            const updateAllies = '      unit.reload -= dt;\n      this.tryUnitFire(unit, roleThreat ?? doctrineThreat);';
+            if (!sim.includes(updateAllies)) throw new Error('Ally reload anchor not found.');
+            sim = sim.replace(updateAllies, '      unit.reload -= dt * this.getSupportReloadMultiplier(unit);\n      this.tryUnitFire(unit, roleThreat ?? doctrineThreat);');
+            const damageAnchor = '    unit.hp = Math.max(0, unit.hp - Math.max(0, amount));';
+            if (!sim.includes(damageAnchor)) throw new Error('Damage anchor not found.');
+            sim = sim.replace(damageAnchor, '    const guardedDamage = amount * this.getHaulGuardMultiplier(unit);\n    unit.hp = Math.max(0, unit.hp - Math.max(0, guardedDamage));');
+            const volleyAnchor = "this.fireProjectile(unit.x, unit.y, targetX, targetY, 'friendly', unit.damage * (1.2 + charge * 1.35), unit.id, target.id);";
+            if (!sim.includes(volleyAnchor)) throw new Error('Volley anchor not found.');
+            sim = sim.replace(volleyAnchor, "this.fireProjectile(unit.x, unit.y, targetX, targetY, 'friendly', unit.damage * (1.2 + charge * 1.35) * this.getCommandVolleyMultiplier(), unit.id, target.id);");
+            const methodAnchor = '  updateAllies(dt) {';
+            if (!sim.includes(methodAnchor)) throw new Error('Class method insertion anchor not found.');
+            const methods = [
+              '  getSupportReloadMultiplier(unit) {',
+              "    const pickup = aliveUnits(this.state).find(item => item.type === 'pickup' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= 260);",
+              '    return pickup ? 1.16 : 1;',
+              '  }',
+              '',
+              '  getHaulGuardMultiplier(unit) {',
+              "    const guard = aliveUnits(this.state).find(item => item.type === 'haul' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= 190);",
+              '    return guard ? 0.82 : 1;',
+              '  }',
+              '',
+              '  getCommandVolleyMultiplier() {',
+              "    return aliveUnits(this.state).some(item => item.type === 'rig') ? 1.12 : 1;",
+              '  }',
+              ''
+            ].join(String.fromCharCode(10));
+            sim = sim.replace(methodAnchor, methods + methodAnchor);
+            write(simPath, sim);
+          }
+          NODE
+          node --test tests/convoy-specializations.test.mjs
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
+            let source = fs.readFileSync(file, 'utf8');
+            if (source.includes('rusthaul-shell-v13')) continue;
+            const match = source.match(/rusthaul-shell-v12/);
+            if (!match) throw new Error('Expected cache v12 in ' + file);
+            fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v12', 'rusthaul-shell-v13'));
+          }
+          NODE
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -3187,7 +3276,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindDriveHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v12" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v13" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "export function selectVehicleRoleThreat" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -3206,6 +3295,10 @@ jobs:
           grep -q "updateRouteChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "СТАРЫЙ КАРЬЕР" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "quarry route only awards bonus" "$VERIFIED_ROOT/tests/route-choice.test.mjs"
+          grep -q "getSupportReloadMultiplier(unit)" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "getHaulGuardMultiplier(unit)" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "getCommandVolleyMultiplier()" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "pickup support accelerates allied reload" "$VERIFIED_ROOT/tests/convoy-specializations.test.mjs"
           grep -q "rusthaul-shell-v12" "$VERIFIED_ROOT/web/sw.js"
           grep -q "scout intercepts a fast bomber" "$VERIFIED_ROOT/tests/vehicle-roles.test.mjs"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
@@ -3229,7 +3322,7 @@ jobs:
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
