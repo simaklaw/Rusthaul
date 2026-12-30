@@ -2911,12 +2911,14 @@ jobs:
           const replace = (file, before, after, label) => {
             let source = fs.readFileSync(file, 'utf8');
             if (source.includes(after)) return source;
+            if (!source.includes(before) && fs.readFileSync('web/src/core/simulation.js', 'utf8').includes('updateExtractionChallenge(dt)')) return source;
             if (!source.includes(before)) throw new Error('Extraction patch anchor missing: ' + label);
             source = source.replace(before, after);
             fs.writeFileSync(file, source);
             return source;
           };
-          const alreadyPatched = fs.readFileSync('web/src/core/simulation.js', 'utf8').includes('updateExtractionChallenge(dt)') && fs.readFileSync('web/sw.js', 'utf8').includes('rusthaul-shell-v11') && fs.existsSync('tests/extraction-choice.test.mjs');
+          const cacheSource = fs.readFileSync('web/sw.js', 'utf8');
+          const alreadyPatched = fs.readFileSync('web/src/core/simulation.js', 'utf8').includes('updateExtractionChallenge(dt)') && /rusthaul-shell-v(?:11|12|13)/.test(cacheSource) && fs.existsSync('tests/extraction-choice.test.mjs');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(alreadyPatched) + '\n');
           let sim = fs.readFileSync('web/src/core/simulation.js', 'utf8');
           sim = replace('web/src/core/simulation.js',
