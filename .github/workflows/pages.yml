@@ -3624,6 +3624,128 @@ jobs:
           npm test
           npm run check
 
+      - name: Add tested crew veterancy progression
+        id: veterancy
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          const testPath = 'tests/crew-veterancy.test.mjs';
+          let sim = fs.readFileSync(simPath, 'utf8');
+          const already = sim.includes('crew veterancy progression: each direct kill');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + '\\n');
+          if (!already) {
+            fs.mkdirSync('tests', { recursive: true });
+            fs.writeFileSync(testPath, `import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { GameSimulation } from '../web/src/core/simulation.js';
+
+          test('direct kills build crew veterancy and improve combat stats at three kills', () => {
+            const game = new GameSimulation({ seed: 8127 });
+            game.startRun();
+            const unit = game.activeUnit();
+            const base = game.statsFor(unit.type);
+            unit.kills = 2;
+            const enemy = game.spawnEnemy('raider');
+            enemy.hp = 1;
+            enemy.lastHitBy = unit.id;
+            game.killEnemy(enemy);
+            assert.equal(unit.kills, 3);
+            assert.equal(unit.veterans, 1);
+            assert.equal(unit.veteranRank, 1);
+            assert.equal(unit.damage, base.damage * 1.05);
+            assert.equal(unit.cooldown, base.cooldown * 0.96);
+          });
+
+          test('veteran combat bonuses survive sector transitions without stacking twice', () => {
+            const game = new GameSimulation({ seed: 8128 });
+            game.startRun();
+            const unit = game.activeUnit();
+            unit.kills = 6;
+            unit.veteranRank = 2;
+            unit.veterans = 2;
+            game.buildSector(2);
+            const base = game.statsFor(unit.type);
+            assert.equal(unit.damage, base.damage * 1.1);
+            assert.equal(unit.cooldown, base.cooldown * 0.92);
+            game.buildSector(3);
+            assert.equal(unit.damage, base.damage * 1.1);
+            assert.equal(unit.cooldown, base.cooldown * 0.92);
+          });
+
+          test('kills by other damage sources do not grant false crew experience', () => {
+            const game = new GameSimulation({ seed: 8129 });
+            game.startRun();
+            const unit = game.activeUnit();
+            const enemy = game.spawnEnemy('raider');
+            enemy.hp = 1;
+            game.killEnemy(enemy);
+            assert.equal(unit.kills, 0);
+            assert.equal(unit.veterans, 0);
+          });
+          `);
+            let red = false;
+            try { cp.execFileSync(process.execPath, ['--test', testPath], { stdio: 'pipe' }); }
+            catch { red = true; console.log('Expected RED reproduction confirmed for crew veterancy.'); }
+            if (!red) throw new Error('Crew veterancy tests unexpectedly passed before implementation.');
+            const unitAnchor = 'damage: stats.damage,\\n    cooldown: stats.cooldown';
+            if (!sim.includes(unitAnchor)) throw new Error('Unit base-stat anchor missing.');
+            sim = sim.replace(unitAnchor, 'damage: stats.damage * (1 + Math.min(3, Math.floor(veteran / 3)) * 0.05),\\n    cooldown: stats.cooldown * (1 - Math.min(3, Math.floor(veteran / 3)) * 0.04)');
+            const rankAnchor = 'kills: veteran, veterans: veteran, r:';
+            if (!sim.includes(rankAnchor)) throw new Error('Unit veterancy field anchor missing.');
+            sim = sim.replace(rankAnchor, 'kills: veteran, veterans: Math.min(3, Math.floor(veteran / 3)), veteranRank: Math.min(3, Math.floor(veteran / 3)), r:');
+            const sectorAnchor = 'unit.damage = stats.damage;\\n        unit.cooldown = stats.cooldown;';
+            if (!sim.includes(sectorAnchor)) throw new Error('Sector stat reset anchor missing.');
+            sim = sim.replace(sectorAnchor, 'unit.damage = stats.damage * (1 + (unit.veteranRank ?? 0) * 0.05);\\n        unit.cooldown = stats.cooldown * (1 - (unit.veteranRank ?? 0) * 0.04);');
+            const hitAnchor = 'enemy.hp -= shot.damage;\\n          enemy.flash = 0.13;';
+            if (!sim.includes(hitAnchor)) throw new Error('Friendly projectile hit anchor missing.');
+            sim = sim.replace(hitAnchor, 'enemy.hp -= shot.damage;\\n          enemy.lastHitBy = shot.ownerId ?? null;\\n          enemy.flash = 0.13;');
+            const killAnchor = '  killEnemy(enemy, award = true) {\\n    enemy.deathTimer = 0;\\n    const state = this.state;\\n    if (award) {';
+            if (!sim.includes(killAnchor)) throw new Error('Enemy kill method anchor missing.');
+            sim = sim.replace(killAnchor, `  killEnemy(enemy, award = true) {
+            enemy.deathTimer = 0;
+            const state = this.state;
+            // crew veterancy progression: each direct kill
+            const creditedUnit = award ? state.units.find(unit => unit.id === enemy.lastHitBy && unit.hp > 0) : null;
+            if (creditedUnit) {
+              creditedUnit.kills = (creditedUnit.kills ?? 0) + 1;
+              const nextRank = Math.min(3, Math.floor(creditedUnit.kills / 3));
+              if (nextRank > (creditedUnit.veteranRank ?? 0)) {
+                creditedUnit.veteranRank = nextRank;
+                creditedUnit.veterans = nextRank;
+                const base = this.statsFor(creditedUnit.type);
+                creditedUnit.damage = base.damage * (1 + nextRank * 0.05);
+                creditedUnit.cooldown = base.cooldown * (1 - nextRank * 0.04);
+                this.say('ЭКИПАЖ ' + creditedUnit.name.toUpperCase() + ': ВЕТЕРАНСКИЙ УРОВЕНЬ ' + nextRank + ' · +УРОН / +СКОРОСТЬ ПЕРЕЗАРЯДКИ.', 'good');
+              }
+            }
+            if (award) {`);
+            fs.writeFileSync(simPath, sim);
+          }
+          NODE
+          node --test tests/crew-veterancy.test.mjs
+          node <<'NODE'
+          const fs = require('node:fs');
+          const swPath = 'web/sw.js';
+          const sw = fs.readFileSync(swPath, 'utf8');
+          const match = sw.match(/rusthaul-shell-v([0-9]+)/);
+          if (!match) throw new Error('Offline cache version missing.');
+          const oldToken = match[0];
+          const newToken = 'rusthaul-shell-v' + Math.max(18, Number(match[1]) + 1);
+          for (const file of [swPath, 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
+            let source = fs.readFileSync(file, 'utf8');
+            source = source.replaceAll(oldToken, newToken);
+            fs.writeFileSync(file, source);
+          }
+          NODE
+          npm test
+          npm run check
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -3696,10 +3818,12 @@ jobs:
           grep -q "convoyKit: 'standard'" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "field-kit choices are limited to vehicle roles actually in the convoy" "$VERIFIED_ROOT/tests/convoy-kits.test.mjs"
           grep -Eq "rusthaul-shell-v[0-9]+" "$VERIFIED_ROOT/web/sw.js"
-          echo "Verified source ZIP contains tested driving, mission, convoy formation, and offline-cache changes."
+          grep -q "crew veterancy progression: each direct kill" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "direct kills build crew veterancy" "$VERIFIED_ROOT/tests/crew-veterancy.test.mjs"
+          echo "Verified source ZIP contains tested driving, mission, convoy formation, veterancy, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true' || steps.convoykits.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true' || steps.convoykits.outputs.already_patched != 'true' || steps.veterancy.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
