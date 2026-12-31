@@ -3522,34 +3522,34 @@ jobs:
             if (!sim.includes(stateAnchor)) throw new Error('Convoy run-state anchor missing.');
             sim = sim.replace(stateAnchor, stateAnchor + " convoyKit: 'standard',");
             const synergyAnchor = `  getSupportReloadMultiplier(unit) {
-    const pickup = aliveUnits(this.state).find(item => item.type === 'pickup' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= 260);
-    return pickup ? 1.16 : 1;
-  }
+                const pickup = aliveUnits(this.state).find(item => item.type === 'pickup' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= 260);
+                return pickup ? 1.16 : 1;
+              }
 
-  getHaulGuardMultiplier(unit) {
-    const guard = aliveUnits(this.state).find(item => item.type === 'haul' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= 190);
-    return guard ? 0.82 : 1;
-  }
+              getHaulGuardMultiplier(unit) {
+                const guard = aliveUnits(this.state).find(item => item.type === 'haul' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= 190);
+                return guard ? 0.82 : 1;
+              }
 
-  getCommandVolleyMultiplier() {
-    return aliveUnits(this.state).some(item => item.type === 'rig') ? 1.12 : 1;
-  }`;
+              getCommandVolleyMultiplier() {
+                return aliveUnits(this.state).some(item => item.type === 'rig') ? 1.12 : 1;
+              }`;
             if (!sim.includes(synergyAnchor)) throw new Error('Existing convoy synergy block missing.');
             sim = sim.replace(synergyAnchor, `  getSupportReloadMultiplier(unit) {
                 const enhanced = this.state.convoyKit === 'support';
                 const radius = enhanced ? 330 : 260;
-    const pickup = aliveUnits(this.state).find(item => item.type === 'pickup' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= radius);
-    return pickup ? (enhanced ? 1.28 : 1.16) : 1;
-  }
+                const pickup = aliveUnits(this.state).find(item => item.type === 'pickup' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= radius);
+                return pickup ? (enhanced ? 1.28 : 1.16) : 1;
+              }
 
-  getHaulGuardMultiplier(unit) {
+              getHaulGuardMultiplier(unit) {
                 const enhanced = this.state.convoyKit === 'bulwark';
                 const radius = enhanced ? 250 : 190;
-    const guard = aliveUnits(this.state).find(item => item.type === 'haul' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= radius);
-    return guard ? (enhanced ? 0.72 : 0.82) : 1;
-  }
+                const guard = aliveUnits(this.state).find(item => item.type === 'haul' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= radius);
+                return guard ? (enhanced ? 0.72 : 0.82) : 1;
+              }
 
-  getCommandVolleyMultiplier() {
+              getCommandVolleyMultiplier() {
                 const commandRig = aliveUnits(this.state).some(item => item.type === 'rig');
                 return commandRig ? (this.state.convoyKit === 'command' ? 1.24 : 1.12) : 1;
               }
