@@ -3407,7 +3407,7 @@ jobs:
             sim = sim.replace(targetAnchor, 'const escortSlot = escortFormationTarget(escortAnchor, followerSlot, state.formation);');
             const fnAnchor = 'export function escortFormationTarget(lead, index = 1) {';
             if (!sim.includes(fnAnchor)) throw new Error('Formation helper missing.');
-            sim = sim.replace(fnAnchor, fnAnchor + String.fromCharCode(10) +
+            sim = sim.replace(fnAnchor, 'export function escortFormationTarget(lead, index = 1, formation = \'wedge\') {' + String.fromCharCode(10) +
               "  const scale = formation === 'tight' ? 0.68 : formation === 'spread' ? 1.48 : 1;" + String.fromCharCode(10));
             sim = sim.replace('const flank = 92 + rank * 38;', 'const flank = (92 + rank * 38) * scale;');
             sim = sim.replace('const rear = 35 + rank * 54;', "const rear = (35 + rank * 54) * (formation === 'tight' ? 0.78 : formation === 'spread' ? 1.22 : 1);");
