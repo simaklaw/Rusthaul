@@ -3266,6 +3266,91 @@ jobs:
           npm test
           npm run check
 
+      - name: Show convoy specializations in combat and squad panel
+        id: rolevisual
+        shell: bash
+        env:
+          PROJECT_ROOT: \${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const rendererPath = 'web/src/ui/renderer.js';
+          const mainPath = 'web/src/main.js';
+          let renderer = fs.readFileSync(rendererPath, 'utf8');
+          let main = fs.readFileSync(mainPath, 'utf8');
+          let css = fs.readFileSync('web/src/ui.css', 'utf8');
+          const already = renderer.includes('drawRoleSpecializationAura(ctx, unit, now)')
+            && main.includes('const vehicleTraits =')
+            && css.includes('.unit-trait');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
+          fs.writeFileSync('tests/convoy-specialization-visuals.test.mjs', [
+            "import test from 'node:test';",
+            "import assert from 'node:assert/strict';",
+            "import { readFileSync } from 'node:fs';",
+            "const renderer = readFileSync(new URL('../web/src/ui/renderer.js', import.meta.url), 'utf8');",
+            "const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+            "const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
+            "test('combat renderer visibly marks command, support and guard specializations', () => {",
+            "  assert.match(renderer, /drawRoleSpecializationAura\\\\(ctx, unit, now\\\\)/);",
+            "  assert.match(renderer, /КОМАНДА/); assert.match(renderer, /ПОДДЕРЖКА/); assert.match(renderer, /ЗАЩИТА/);",
+            "});",
+            "test('convoy cards explain the tactical role of each vehicle', () => {",
+            "  for (const trait of ['ПЕРЕХВАТ', 'КОМАНДА', 'ПОДДЕРЖКА', 'ЗАЩИТА']) assert.ok(main.includes(trait));",
+            "  assert.match(main, /vehicleTraits\\\\[unit.type\\\\]/); assert.match(css, /\\\\.unit-trait/);",
+            "});"
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10));
+          if (!already) {
+            let red = false;
+            try { cp.execFileSync(process.execPath, ['--test', 'tests/convoy-specialization-visuals.test.mjs'], { stdio: 'pipe' }); }
+            catch { red = true; console.log('Expected RED reproduction confirmed.'); }
+            if (!red) throw new Error('Visual specialization tests unexpectedly passed before implementation.');
+            const call = "      this.drawVehicleShape(ctx, unit, active, true, 'friendly');";
+            if (!renderer.includes(call)) throw new Error('Friendly vehicle render anchor missing.');
+            renderer = renderer.replace(call, '      this.drawRoleSpecializationAura(ctx, unit, now);' + String.fromCharCode(10) + call);
+            const methodAnchor = '  drawEnemies(ctx, state, now) {';
+            if (!renderer.includes(methodAnchor)) throw new Error('Renderer method insertion anchor missing.');
+            const method = [
+              '  drawRoleSpecializationAura(ctx, unit, now) {',
+              "    const roles = { rig: { color: '#e8b86d', radius: 49, label: 'КОМАНДА' }, pickup: { color: '#65c9c1', radius: 59, label: 'ПОДДЕРЖКА' }, haul: { color: '#8bd0a0', radius: 66, label: 'ЗАЩИТА' } };",
+              '    const role = roles[unit.type];',
+              '    if (!role) return;',
+              '    const pulse = 0.62 + Math.sin(now * 0.004 + unit.x * 0.01) * 0.12;',
+              '    ctx.save(); ctx.globalAlpha = pulse; ctx.strokeStyle = role.color; ctx.lineWidth = 2;',
+              '    ctx.setLineDash([5, 7]); ctx.beginPath(); ctx.arc(unit.x, unit.y, role.radius, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);',
+              "    ctx.fillStyle = role.color; ctx.font = '900 8px system-ui'; ctx.textAlign = 'center'; ctx.fillText(role.label, unit.x, unit.y + role.radius + 12);",
+              '    ctx.restore();',
+              '  }',
+              ''
+            ].join(String.fromCharCode(10));
+            renderer = renderer.replace(methodAnchor, method + methodAnchor);
+            const glyphAnchor = "const vehicleGlyphs = { rig: '⬢', buggy: '➤', pickup: '▰', haul: '⬡' };";
+            if (!main.includes(glyphAnchor)) throw new Error('Vehicle glyph map missing.');
+            main = main.replace(glyphAnchor, glyphAnchor + String.fromCharCode(10) + "const vehicleTraits = { rig: 'КОМАНДА', buggy: 'ПЕРЕХВАТ', pickup: 'ПОДДЕРЖКА', haul: 'ЗАЩИТА' };");
+            const labelAnchor = "<b>\${unit.name.toUpperCase()}</b>";
+            if (!main.includes(labelAnchor)) throw new Error('Convoy card label anchor missing.');
+            main = main.replace(labelAnchor, labelAnchor + "<small class=\\"unit-trait\\">\${vehicleTraits[unit.type] ?? 'ЭКИПАЖ'}</small>");
+            css += String.fromCharCode(10) + '.unit-trait { color: #83c9b8 !important; font-size: 7px !important; font-weight: 900; letter-spacing: .08em; }' + String.fromCharCode(10);
+            fs.writeFileSync(rendererPath, renderer);
+            fs.writeFileSync(mainPath, main);
+            fs.writeFileSync('web/src/ui.css', css);
+          }
+          NODE
+          node --test tests/convoy-specialization-visuals.test.mjs
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
+            let source = fs.readFileSync(file, 'utf8');
+            if (source.includes('rusthaul-shell-v14')) continue;
+            if (!source.includes('rusthaul-shell-v13')) throw new Error('Expected cache v13 in ' + file);
+            fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v13', 'rusthaul-shell-v14'));
+          }
+          NODE
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -3285,7 +3370,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindDriveHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v13" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v14" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "export function selectVehicleRoleThreat" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -3308,6 +3393,9 @@ jobs:
           grep -q "getHaulGuardMultiplier(unit)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "getCommandVolleyMultiplier()" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "pickup support accelerates allied reload" "$VERIFIED_ROOT/tests/convoy-specializations.test.mjs"
+          grep -q "drawRoleSpecializationAura(ctx, unit, now)" "$VERIFIED_ROOT/web/src/ui/renderer.js"
+          grep -q "vehicleTraits\[unit.type\]" "$VERIFIED_ROOT/web/src/main.js"
+          grep -q "convoy cards explain the tactical role" "$VERIFIED_ROOT/tests/convoy-specialization-visuals.test.mjs"
           grep -q "rusthaul-shell-v13" "$VERIFIED_ROOT/web/sw.js"
           grep -q "scout intercepts a fast bomber" "$VERIFIED_ROOT/tests/vehicle-roles.test.mjs"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
@@ -3331,7 +3419,7 @@ jobs:
           echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
