@@ -3391,7 +3391,7 @@ jobs:
             "test('formation selector is visible and connected to the game simulation', () => {",
             " const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
             " const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
-            " assert.match(main, /bindFormationBtn/); assert.match(html, /id=\"formationBtn\"/);",
+            " assert.ok(main.includes(\"$('formationBtn').addEventListener('click'\")); assert.match(html, /id=\"formationBtn\"/);",
             "});"
           ].join(String.fromCharCode(10)) + String.fromCharCode(10));
           if (!already) {
