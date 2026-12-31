@@ -3572,23 +3572,23 @@ jobs:
 
             chooseRadio(choice) {`);
             const routeAnchor = `      state.radio = null;
-                state.radioDone = true;
-                return true;
-              }
-              if (state.radio.kind === 'extraction') {`;
+      state.radioDone = true;
+      return true;
+    }
+    if (state.radio.kind === 'extraction') {`;
             const routeReplacement = `      state.radio = this.createConvoyKitRadio();
-                state.radioDone = true;
-                return true;
-              }
-              if (state.radio.kind === 'kit') {
-                const selected = state.radio.choices.find(item => item.id === choice);
-                if (!selected) return false;
-                state.convoyKit = choice;
-                state.radio = null;
-                this.say('ПОЛЕВОЙ КОМПЛЕКТ УСТАНОВЛЕН: ' + selected.label + '.', 'good');
-                return true;
-              }
-              if (state.radio.kind === 'extraction') {`;
+      state.radioDone = true;
+      return true;
+    }
+    if (state.radio.kind === 'kit') {
+      const selected = state.radio.choices.find(item => item.id === choice);
+      if (!selected) return false;
+      state.convoyKit = choice;
+      state.radio = null;
+      this.say('ПОЛЕВОЙ КОМПЛЕКТ УСТАНОВЛЕН: ' + selected.label + '.', 'good');
+      return true;
+    }
+    if (state.radio.kind === 'extraction') {`;
             if (!sim.includes(routeAnchor)) throw new Error('Route-to-kit transition anchor missing.');
             sim = sim.replace(routeAnchor, routeReplacement);
             fs.writeFileSync(simPath, sim);
@@ -3674,6 +3674,10 @@ jobs:
           grep -q "escortFormationTarget(escortAnchor, followerSlot, state.formation)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "id=\"formationBtn\"" "$VERIFIED_ROOT/web/index.html"
           grep -q "spread formation increases flank spacing" "$VERIFIED_ROOT/tests/convoy-formations.test.mjs"
+          grep -q "createConvoyKitRadio()" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "convoyKit: 'standard'" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "field-kit choices are limited to vehicle roles actually in the convoy" "$VERIFIED_ROOT/tests/convoy-kits.test.mjs"
+          grep -q "rusthaul-shell-v17" "$VERIFIED_ROOT/web/sw.js"
           echo "Verified source ZIP contains tested driving, mission, convoy formation, and offline-cache changes."
 
       - name: Persist tested project archive
