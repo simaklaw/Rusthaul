@@ -3331,7 +3331,7 @@ jobs:
             main = main.replace(glyphAnchor, glyphAnchor + String.fromCharCode(10) + "const vehicleTraits = { rig: 'КОМАНДА', buggy: 'ПЕРЕХВАТ', pickup: 'ПОДДЕРЖКА', haul: 'ЗАЩИТА' };");
             const labelAnchor = "<b>\${unit.name.toUpperCase()}</b>";
             if (!main.includes(labelAnchor)) throw new Error('Convoy card label anchor missing.');
-            main = main.replace(labelAnchor, labelAnchor + "<small class=\\"unit-trait\\">\${vehicleTraits[unit.type] ?? 'ЭКИПАЖ'}</small>");
+            main = main.replace(labelAnchor, labelAnchor + "<small class=\"unit-trait\">\${vehicleTraits[unit.type] ?? 'ЭКИПАЖ'}</small>");
             css += String.fromCharCode(10) + '.unit-trait { color: #83c9b8 !important; font-size: 7px !important; font-weight: 900; letter-spacing: .08em; }' + String.fromCharCode(10);
             fs.writeFileSync(rendererPath, renderer);
             fs.writeFileSync(mainPath, main);
