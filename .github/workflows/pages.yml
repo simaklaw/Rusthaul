@@ -3270,7 +3270,7 @@ jobs:
         id: rolevisual
         shell: bash
         env:
-          PROJECT_ROOT: \${{ steps.extract.outputs.project_dir }}
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
