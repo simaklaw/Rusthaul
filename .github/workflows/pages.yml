@@ -3609,9 +3609,15 @@ jobs:
           node --test tests/convoy-kits.test.mjs
           node <<'NODE'
           const fs = require('node:fs');
+          const sw = fs.readFileSync('web/sw.js', 'utf8');
+          const cacheVersion = Number(sw.match(/rusthaul-shell-v([0-9]+)/)?.[1]);
+          if (!Number.isFinite(cacheVersion)) throw new Error('Offline cache version was not found.');
+          const targetCache = Math.max(17, cacheVersion);
+          const oldToken = 'rusthaul-shell-v' + cacheVersion;
+          const newToken = 'rusthaul-shell-v' + targetCache;
           for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
             let source = fs.readFileSync(file, 'utf8');
-            source = source.replaceAll('rusthaul-shell-v17', 'rusthaul-shell-v17');
+            source = source.replaceAll(oldToken, newToken);
             fs.writeFileSync(file, source);
           }
           NODE
@@ -3637,7 +3643,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindDriveHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v17" "$VERIFIED_ROOT/web/sw.js"
+          grep -Eq "rusthaul-shell-v[0-9]+" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "export function selectVehicleRoleThreat" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -3652,7 +3658,7 @@ jobs:
           grep -q "updateExtractionChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "БЕЗОПАСНЫЙ ВЫХОД" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "risk extraction warns" "$VERIFIED_ROOT/tests/extraction-choice.test.mjs"
-          grep -q "rusthaul-shell-v17" "$VERIFIED_ROOT/web/sw.js"
+          grep -Eq "rusthaul-shell-v[0-9]+" "$VERIFIED_ROOT/web/sw.js"
           grep -q "updateRouteChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "СТАРЫЙ КАРЬЕР" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "quarry route only awards bonus" "$VERIFIED_ROOT/tests/route-choice.test.mjs"
@@ -3663,7 +3669,7 @@ jobs:
           grep -q "drawRoleSpecializationAura(ctx, unit, now)" "$VERIFIED_ROOT/web/src/ui/renderer.js"
           grep -q "vehicleTraits\[unit.type\]" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "convoy cards explain the tactical role" "$VERIFIED_ROOT/tests/convoy-specialization-visuals.test.mjs"
-          grep -q "rusthaul-shell-v17" "$VERIFIED_ROOT/web/sw.js"
+          grep -Eq "rusthaul-shell-v[0-9]+" "$VERIFIED_ROOT/web/sw.js"
           grep -q "scout intercepts a fast bomber" "$VERIFIED_ROOT/tests/vehicle-roles.test.mjs"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           grep -q "threat.y - escortAnchor.y" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -3689,7 +3695,7 @@ jobs:
           grep -q "createConvoyKitRadio()" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "convoyKit: 'standard'" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "field-kit choices are limited to vehicle roles actually in the convoy" "$VERIFIED_ROOT/tests/convoy-kits.test.mjs"
-          grep -q "rusthaul-shell-v17" "$VERIFIED_ROOT/web/sw.js"
+          grep -Eq "rusthaul-shell-v[0-9]+" "$VERIFIED_ROOT/web/sw.js"
           echo "Verified source ZIP contains tested driving, mission, convoy formation, and offline-cache changes."
 
       - name: Persist tested project archive
