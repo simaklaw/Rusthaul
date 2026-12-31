@@ -3342,13 +3342,14 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const sw = fs.readFileSync('web/sw.js', 'utf8');
-          const cacheVersion = Number(sw.match(/rusthaul-shell-v(\\d+)/)?.[1]);
+          const cacheVersion = Number(sw.match(/rusthaul-shell-v([0-9]+)/)?.[1]);
           if (!Number.isFinite(cacheVersion)) throw new Error('Offline cache version was not found.');
           const targetCache = Math.max(16, cacheVersion);
+          const oldToken = 'rusthaul-shell-v' + cacheVersion;
+          const newToken = 'rusthaul-shell-v' + targetCache;
           for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
             let source = fs.readFileSync(file, 'utf8');
-            source = source.replaceAll('rusthaul-shell-v14', 'rusthaul-shell-v' + targetCache)
-              .replaceAll('rusthaul-shell-v16', 'rusthaul-shell-v' + targetCache);
+            source = source.replaceAll(oldToken, newToken);
             fs.writeFileSync(file, source);
           }
           NODE
@@ -3432,13 +3433,14 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const sw = fs.readFileSync('web/sw.js', 'utf8');
-          const cacheVersion = Number(sw.match(/rusthaul-shell-v(\\d+)/)?.[1]);
+          const cacheVersion = Number(sw.match(/rusthaul-shell-v([0-9]+)/)?.[1]);
           if (!Number.isFinite(cacheVersion)) throw new Error('Offline cache version was not found.');
           const targetCache = Math.max(16, cacheVersion);
+          const oldToken = 'rusthaul-shell-v' + cacheVersion;
+          const newToken = 'rusthaul-shell-v' + targetCache;
           for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
             let source = fs.readFileSync(file, 'utf8');
-            source = source.replaceAll('rusthaul-shell-v14', 'rusthaul-shell-v' + targetCache)
-              .replaceAll('rusthaul-shell-v16', 'rusthaul-shell-v' + targetCache);
+            source = source.replaceAll(oldToken, newToken);
             fs.writeFileSync(file, source);
           }
           NODE
