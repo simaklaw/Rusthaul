@@ -3420,7 +3420,7 @@ jobs:
               "const formationNames = { tight: 'ПЛОТНЫЙ', wedge: 'КЛИН', spread: 'ШИРОКИЙ' };\n$('formationBtn').addEventListener('click', () => { const choices = ['tight', 'wedge', 'spread']; const index = choices.indexOf(sim.state.formation ?? 'wedge'); sim.state.formation = choices[(index + 1) % choices.length]; toast('СТРОЙ КОНВОЯ: ' + formationNames[sim.state.formation] + '.', 'info'); updateUi(true); });\n" + bindingAnchor);
             const labelAnchor = "$('doctrineLabel').textContent = doctrineNames[state.doctrine] ?? 'ЭСКОРТ';";
             if (!main.includes(labelAnchor)) throw new Error('Doctrine HUD anchor missing.');
-            main = main.replace(labelAnchor, labelAnchor + "\n  $('formationBtn').title = 'Строй: ' + ({ tight: 'Плотный — меньше разрывов, выше риск скопления', wedge: 'Клин — сбалансированное построение', spread: 'Широкий — больше охват, длиннее строй' }[state.formation ?? 'wedge']);");
+            main = main.replace(labelAnchor, labelAnchor + "\n  $('formationBtn').querySelector('small').textContent = ({ tight: 'ПЛОТН.', wedge: 'КЛИН', spread: 'ШИРОК.' }[state.formation ?? 'wedge']);\n  $('formationBtn').title = 'Строй: ' + ({ tight: 'Плотный — меньше разрывов, выше риск скопления', wedge: 'Клин — сбалансированное построение', spread: 'Широкий — больше охват, длиннее строй' }[state.formation ?? 'wedge']);");
             fs.writeFileSync(simPath, sim); fs.writeFileSync(mainPath, main); fs.writeFileSync(htmlPath, html);
           }
           NODE
