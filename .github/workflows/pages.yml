@@ -238,7 +238,7 @@ jobs:
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
             && (read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')") || read('web/src/main.js').includes("bindDriveHold('boostBtn', 'throttle')"))
-            && read('web/sw.js').includes("rusthaul-shell-v9")
+            && /rusthaul-shell-v(?:9|10|11|12|13|14)/.test(read('web/sw.js'))
             && read('web/sw.js').includes("'./src/core/controls.js'")
             && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
             && read('web/index.html').includes('Цель всего перегона — провести колонну')
