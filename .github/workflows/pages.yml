@@ -3447,6 +3447,165 @@ jobs:
           npm test
           npm run check
 
+      - name: Add composition-based convoy field kits
+        id: convoykits
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          cat > tests/convoy-kits.test.mjs <<'TEST'
+          import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { GameSimulation } from '../web/src/core/simulation.js';
+          const make = () => { const game = new GameSimulation({ seed: 7721 }); game.startRun(); return game; };
+          const reachKitChoice = game => {
+            game.state.phase = 'intermission';
+            game.state.moduleOptions = game.pickModules(3);
+            assert.equal(game.chooseModule(game.state.moduleOptions[0].id), true);
+            assert.equal(game.chooseRadio('supply'), true);
+            assert.equal(game.state.radio.kind, 'kit');
+          };
+          test('field-kit choices are limited to vehicle roles actually in the convoy', () => {
+            const game = make(); reachKitChoice(game);
+            const ids = game.state.radio.choices.map(choice => choice.id);
+            assert.deepEqual(ids.sort(), ['command', 'interceptor']);
+          });
+          test('command kit strengthens the volley only while the command rig survives', () => {
+            const game = make(); reachKitChoice(game);
+            assert.equal(game.chooseRadio('command'), true);
+            assert.equal(game.getCommandVolleyMultiplier(), 1.24);
+            game.state.units.find(unit => unit.type === 'rig').hp = 0;
+            assert.equal(game.getCommandVolleyMultiplier(), 1);
+          });
+          test('interceptor kit gives the buggy bonus damage only against priority threats', () => {
+            const game = make(); game.state.convoyKit = 'interceptor';
+            const buggy = game.state.units.find(unit => unit.type === 'buggy');
+            const rig = game.state.units.find(unit => unit.type === 'rig');
+            assert.equal(game.getUnitDamageMultiplier(buggy, { kind: 'bomber' }), 1.32);
+            assert.equal(game.getUnitDamageMultiplier(buggy, { kind: 'raider' }), 1);
+            assert.equal(game.getUnitDamageMultiplier(rig, { kind: 'bomber' }), 1);
+          });
+          test('support and bulwark kits improve only their matching vehicle synergies', () => {
+            const game = make();
+            const pickup = game.makeVehicle('pickup', 500, 500);
+            const haul = game.makeVehicle('haul', 900, 500);
+            const ally = game.makeVehicle('rig', 620, 500);
+            game.state.units = [pickup, haul, ally];
+            game.state.convoyKit = 'support';
+            assert.equal(game.getSupportReloadMultiplier(ally), 1.28);
+            game.state.convoyKit = 'bulwark';
+            ally.x = 1010; ally.y = 500;
+            assert.equal(game.getHaulGuardMultiplier(ally), 0.72);
+          });
+          test('kit choice is validated against the available field-kit offer', () => {
+            const game = make(); reachKitChoice(game);
+            assert.equal(game.chooseRadio('bulwark'), false);
+            assert.equal(game.state.radio.kind, 'kit');
+          });
+          TEST
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          let sim = fs.readFileSync(simPath, 'utf8');
+          const already = sim.includes("convoyKit: 'standard'") && sim.includes('createConvoyKitRadio()')
+            && sim.includes("state.convoyKit === 'interceptor'") && fs.existsSync('tests/convoy-kits.test.mjs');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
+          if (!already) {
+            let red = false;
+            try { cp.execFileSync(process.execPath, ['--test', 'tests/convoy-kits.test.mjs'], { stdio: 'pipe' }); }
+            catch { red = true; console.log('Expected RED reproduction confirmed for convoy field kits.'); }
+            if (!red) throw new Error('Convoy field-kit tests unexpectedly passed before implementation.');
+            const stateAnchor = "runScrap: 0, score: 0, kills: 0, delivered: 0, rescued: 0, doctrine: 'escort', formation: 'wedge',";
+            if (!sim.includes(stateAnchor)) throw new Error('Convoy run-state anchor missing.');
+            sim = sim.replace(stateAnchor, stateAnchor + " convoyKit: 'standard',");
+            const supportAnchor = '  getSupportReloadMultiplier(unit) {';
+            if (!sim.includes(supportAnchor)) throw new Error('Support multiplier anchor missing.');
+            sim = sim.replace(supportAnchor, `  getSupportReloadMultiplier(unit) {
+              const enhanced = this.state.convoyKit === 'support';
+              const radius = enhanced ? 330 : 260;
+              const pickup = aliveUnits(this.state).find(item => item.type === 'pickup' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= radius);
+              return pickup ? (enhanced ? 1.28 : 1.16) : 1;
+            }
+
+            getHaulGuardMultiplier(unit) {
+              const enhanced = this.state.convoyKit === 'bulwark';
+              const radius = enhanced ? 250 : 190;
+              const guard = aliveUnits(this.state).find(item => item.type === 'haul' && item.id !== unit.id && distance(item.x, item.y, unit.x, unit.y) <= radius);
+              return guard ? (enhanced ? 0.72 : 0.82) : 1;
+            }
+
+            getCommandVolleyMultiplier() {
+              const commandRig = aliveUnits(this.state).some(item => item.type === 'rig');
+              return commandRig ? (this.state.convoyKit === 'command' ? 1.24 : 1.12) : 1;
+            }
+
+            getUnitDamageMultiplier(unit, enemy) {
+              return unit?.type === 'buggy' && this.state.convoyKit === 'interceptor'
+                && ['bomber', 'hunter', 'rammer'].includes(enemy?.kind) ? 1.32 : 1;
+            }`);
+            const fireAnchor = "this.fireProjectile(unit.x + Math.cos(unit.angle) * 22, unit.y + Math.sin(unit.angle) * 22, enemy.x, enemy.y, 'friendly', unit.damage, unit.id);";
+            if (!sim.includes(fireAnchor)) throw new Error('Unit firing anchor missing.');
+            sim = sim.replace(fireAnchor, "this.fireProjectile(unit.x + Math.cos(unit.angle) * 22, unit.y + Math.sin(unit.angle) * 22, enemy.x, enemy.y, 'friendly', unit.damage * this.getUnitDamageMultiplier(unit, enemy), unit.id);");
+            const volleyAnchor = "unit.damage * (1.2 + charge * 1.35) * this.getCommandVolleyMultiplier(), unit.id, target.id";
+            if (!sim.includes(volleyAnchor)) throw new Error('Convoy volley damage anchor missing.');
+            sim = sim.replace(volleyAnchor, "unit.damage * (1.2 + charge * 1.35) * this.getCommandVolleyMultiplier() * this.getUnitDamageMultiplier(unit, target), unit.id, target.id");
+            const radioMethodAnchor = '  chooseRadio(choice) {';
+            if (!sim.includes(radioMethodAnchor)) throw new Error('Radio choice method missing.');
+            sim = sim.replace(radioMethodAnchor, `  createConvoyKitRadio() {
+              const types = new Set(aliveUnits(this.state).map(unit => unit.type));
+              const catalog = [
+                { type: 'rig', id: 'command', label: 'КОМАНДНЫЙ КАЛИБРАТОР', detail: 'Риг в составе: сила залпа конвоя увеличивается до +24%.' },
+                { type: 'buggy', id: 'interceptor', label: 'ПРИЦЕЛ ПЕРЕХВАТЧИКА', detail: 'Разведчик наносит на 32% больше урона смертникам, охотникам и таранщикам.' },
+                { type: 'pickup', id: 'support', label: 'УСИЛИТЕЛЬ ПОДДЕРЖКИ', detail: 'Пикап расширяет ауру до 330 и ускоряет перезарядку союзников на 28%.' },
+                { type: 'haul', id: 'bulwark', label: 'БРОНЕПАКЕТ ТЯГАЧА', detail: 'Тягач защищает союзников в радиусе 250; входящий урон снижен до 72%.' },
+              ];
+              return {
+                kind: 'kit',
+                title: 'СОСТАВ КОЛОННЫ · ПОЛЕВОЙ КОМПЛЕКТ',
+                text: 'Выбери оснащение под реально имеющиеся машины. Комплект усиливает роль выбранного экипажа до следующего сектора; новый выбор заменит предыдущий.',
+                choices: catalog.filter(item => types.has(item.type)).map(({ id, label, detail }) => ({ id, label, detail, cost: 0 })),
+              };
+            }
+
+            chooseRadio(choice) {`);
+            const routeAnchor = `      state.radio = null;
+                state.radioDone = true;
+                return true;
+              }
+              if (state.radio.kind === 'extraction') {`;
+            const routeReplacement = `      state.radio = this.createConvoyKitRadio();
+                state.radioDone = true;
+                return true;
+              }
+              if (state.radio.kind === 'kit') {
+                const selected = state.radio.choices.find(item => item.id === choice);
+                if (!selected) return false;
+                state.convoyKit = choice;
+                state.radio = null;
+                this.say('ПОЛЕВОЙ КОМПЛЕКТ УСТАНОВЛЕН: ' + selected.label + '.', 'good');
+                return true;
+              }
+              if (state.radio.kind === 'extraction') {`;
+            if (!sim.includes(routeAnchor)) throw new Error('Route-to-kit transition anchor missing.');
+            sim = sim.replace(routeAnchor, routeReplacement);
+            fs.writeFileSync(simPath, sim);
+          }
+          NODE
+          node --test tests/convoy-kits.test.mjs
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
+            let source = fs.readFileSync(file, 'utf8');
+            source = source.replaceAll('rusthaul-shell-v16', 'rusthaul-shell-v17');
+            fs.writeFileSync(file, source);
+          }
+          NODE
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -3518,7 +3677,7 @@ jobs:
           echo "Verified source ZIP contains tested driving, mission, convoy formation, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true' || steps.convoykits.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
