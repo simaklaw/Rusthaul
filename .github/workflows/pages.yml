@@ -238,7 +238,7 @@ jobs:
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
             && (read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')") || read('web/src/main.js').includes("bindDriveHold('boostBtn', 'throttle')"))
-            && /rusthaul-shell-v(?:9|10|11|12|13|14)/.test(read('web/sw.js'))
+            && /rusthaul-shell-v(?:9|10|11|12|13|14|15)/.test(read('web/sw.js'))
             && read('web/sw.js').includes("'./src/core/controls.js'")
             && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
             && read('web/index.html').includes('Цель всего перегона — провести колонну')
@@ -3343,9 +3343,95 @@ jobs:
           const fs = require('node:fs');
           for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
             let source = fs.readFileSync(file, 'utf8');
-            if (source.includes('rusthaul-shell-v14')) continue;
-            if (!source.includes('rusthaul-shell-v13')) throw new Error('Expected cache v13 in ' + file);
-            fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v13', 'rusthaul-shell-v14'));
+            if (source.includes('rusthaul-shell-v15')) continue;
+            if (!source.includes('rusthaul-shell-v14')) throw new Error('Expected cache v14 in ' + file);
+            fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v14', 'rusthaul-shell-v15'));
+          }
+          NODE
+          npm test
+          npm run check
+
+      - name: Add tactical convoy formations
+        id: formations
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          const mainPath = 'web/src/main.js';
+          const htmlPath = 'web/index.html';
+          let sim = fs.readFileSync(simPath, 'utf8');
+          let main = fs.readFileSync(mainPath, 'utf8');
+          let html = fs.readFileSync(htmlPath, 'utf8');
+          const already = sim.includes("formation: 'wedge'") && sim.includes("escortFormationTarget(escortAnchor, followerSlot, state.formation)")
+            && main.includes("bindFormationBtn") && html.includes('id="formationBtn"');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
+          fs.writeFileSync('tests/convoy-formations.test.mjs', [
+            "import test from 'node:test';",
+            "import assert from 'node:assert/strict';",
+            "import { escortFormationTarget } from '../web/src/core/simulation.js';",
+            "import { readFileSync } from 'node:fs';",
+            "test('tight formation keeps the convoy compact', () => {",
+            " const lead = { x: 0, y: 0, angle: 0 };",
+            " const tight = escortFormationTarget(lead, 1, 'tight');",
+            " const wedge = escortFormationTarget(lead, 1, 'wedge');",
+            " assert.ok(Math.hypot(tight.x, tight.y) < Math.hypot(wedge.x, wedge.y));",
+            "});",
+            "test('spread formation increases flank spacing for wider threat coverage', () => {",
+            " const lead = { x: 0, y: 0, angle: 0 };",
+            " const spread = escortFormationTarget(lead, 1, 'spread');",
+            " const wedge = escortFormationTarget(lead, 1, 'wedge');",
+            " assert.ok(Math.abs(spread.y) > Math.abs(wedge.y));",
+            "});",
+            "test('formation selector is visible and connected to the game simulation', () => {",
+            " const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
+            " const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');",
+            " assert.match(main, /bindFormationBtn/); assert.match(html, /id=\"formationBtn\"/);",
+            "});"
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10));
+          if (!already) {
+            let red = false;
+            try { cp.execFileSync(process.execPath, ['--test', 'tests/convoy-formations.test.mjs'], { stdio: 'pipe' }); }
+            catch { red = true; console.log('Expected RED reproduction confirmed.'); }
+            if (!red) throw new Error('Formation tests unexpectedly passed before implementation.');
+            const stateAnchor = "runScrap: 0, score: 0, kills: 0, delivered: 0, rescued: 0, doctrine: 'escort',";
+            if (!sim.includes(stateAnchor)) throw new Error('Run state anchor missing.');
+            sim = sim.replace(stateAnchor, stateAnchor + " formation: 'wedge',");
+            const targetAnchor = 'const escortSlot = escortFormationTarget(escortAnchor, followerSlot);';
+            if (!sim.includes(targetAnchor)) throw new Error('Formation target anchor missing.');
+            sim = sim.replace(targetAnchor, 'const escortSlot = escortFormationTarget(escortAnchor, followerSlot, state.formation);');
+            const fnAnchor = 'export function escortFormationTarget(lead, index = 1) {';
+            if (!sim.includes(fnAnchor)) throw new Error('Formation helper missing.');
+            sim = sim.replace(fnAnchor, fnAnchor + String.fromCharCode(10) +
+              "  const scale = formation === 'tight' ? 0.68 : formation === 'spread' ? 1.48 : 1;" + String.fromCharCode(10));
+            sim = sim.replace('const flank = 92 + rank * 38;', 'const flank = (92 + rank * 38) * scale;');
+            sim = sim.replace('const rear = 35 + rank * 54;', "const rear = (35 + rank * 54) * (formation === 'tight' ? 0.78 : formation === 'spread' ? 1.22 : 1);");
+            const buttonAnchor = '<button class="action-btn" id="doctrineBtn" type="button">';
+            if (!html.includes(buttonAnchor)) throw new Error('Doctrine button anchor missing.');
+            html = html.replace(buttonAnchor, '<button class="action-btn" id="formationBtn" type="button"><span>◇</span><small>СТРОЙ</small></button>' + buttonAnchor);
+            const bindingAnchor = "$('doctrineBtn').addEventListener('click', () => { const doctrine = sim.issueDoctrine();";
+            if (!main.includes(bindingAnchor)) throw new Error('Doctrine click binding missing.');
+            main = main.replace(bindingAnchor,
+              "const formationNames = { tight: 'ПЛОТНЫЙ', wedge: 'КЛИН', spread: 'ШИРОКИЙ' };\n$('formationBtn').addEventListener('click', () => { const choices = ['tight', 'wedge', 'spread']; const index = choices.indexOf(sim.state.formation ?? 'wedge'); sim.state.formation = choices[(index + 1) % choices.length]; toast('СТРОЙ КОНВОЯ: ' + formationNames[sim.state.formation] + '.', 'info'); updateUi(true); });\n" + bindingAnchor);
+            const labelAnchor = "$('doctrineLabel').textContent = doctrineNames[state.doctrine] ?? 'ЭСКОРТ';";
+            if (!main.includes(labelAnchor)) throw new Error('Doctrine HUD anchor missing.');
+            main = main.replace(labelAnchor, labelAnchor + "\n  $('formationBtn').title = 'Строй: ' + ({ tight: 'Плотный — меньше разрывов, выше риск скопления', wedge: 'Клин — сбалансированное построение', spread: 'Широкий — больше охват, длиннее строй' }[state.formation ?? 'wedge']);");
+            fs.writeFileSync(simPath, sim); fs.writeFileSync(mainPath, main); fs.writeFileSync(htmlPath, html);
+          }
+          NODE
+          node --test tests/convoy-formations.test.mjs
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
+            let source = fs.readFileSync(file, 'utf8');
+            if (source.includes('rusthaul-shell-v15')) continue;
+            if (!source.includes('rusthaul-shell-v14')) throw new Error('Expected cache v14 in ' + file);
+            fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v14', 'rusthaul-shell-v15'));
           }
           NODE
           npm test
@@ -3370,7 +3456,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindDriveHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v14" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v15" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "export function selectVehicleRoleThreat" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -3416,10 +3502,13 @@ jobs:
           grep -q "bindSteeringStick();" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "steering: steeringTarget" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q ".stick-zone { position: relative;" "$VERIFIED_ROOT/web/src/ui.css"
-          echo "Verified source ZIP contains the tested directional steering, driving, mission, and offline-cache changes."
+          grep -q "escortFormationTarget(escortAnchor, followerSlot, state.formation)" "$VERIFIED_ROOT/web/src/core/simulation.js"
+          grep -q "id=\"formationBtn\"" "$VERIFIED_ROOT/web/index.html"
+          grep -q "spread formation increases flank spacing" "$VERIFIED_ROOT/tests/convoy-formations.test.mjs"
+          echo "Verified source ZIP contains tested driving, mission, convoy formation, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
