@@ -238,7 +238,7 @@ jobs:
             && source.includes('export function applyVehicleTraction(')
             && source.includes('export function escortFormationTarget(')
             && (read('web/src/main.js').includes("bindHold('boostBtn', 'throttle')") || read('web/src/main.js').includes("bindDriveHold('boostBtn', 'throttle')"))
-            && /rusthaul-shell-v(?:9|10|11|12|13|14|15)/.test(read('web/sw.js'))
+            && /rusthaul-shell-v(?:9|10|11|12|13|14|15|16)/.test(read('web/sw.js'))
             && read('web/sw.js').includes("'./src/core/controls.js'")
             && read('web/src/main.js').includes('ЦЕЛЬ СЕКТОРА:')
             && read('web/index.html').includes('Цель всего перегона — провести колонну')
@@ -3341,11 +3341,15 @@ jobs:
           node --test tests/convoy-specialization-visuals.test.mjs
           node <<'NODE'
           const fs = require('node:fs');
+          const sw = fs.readFileSync('web/sw.js', 'utf8');
+          const cacheVersion = Number(sw.match(/rusthaul-shell-v(\\d+)/)?.[1]);
+          if (!Number.isFinite(cacheVersion)) throw new Error('Offline cache version was not found.');
+          const targetCache = Math.max(16, cacheVersion);
           for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
             let source = fs.readFileSync(file, 'utf8');
-            if (source.includes('rusthaul-shell-v15')) continue;
-            if (!source.includes('rusthaul-shell-v14')) throw new Error('Expected cache v14 in ' + file);
-            fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v14', 'rusthaul-shell-v15'));
+            source = source.replaceAll('rusthaul-shell-v14', 'rusthaul-shell-v' + targetCache)
+              .replaceAll('rusthaul-shell-v16', 'rusthaul-shell-v' + targetCache);
+            fs.writeFileSync(file, source);
           }
           NODE
           npm test
@@ -3427,11 +3431,15 @@ jobs:
           node --test tests/convoy-formations.test.mjs
           node <<'NODE'
           const fs = require('node:fs');
+          const sw = fs.readFileSync('web/sw.js', 'utf8');
+          const cacheVersion = Number(sw.match(/rusthaul-shell-v(\\d+)/)?.[1]);
+          if (!Number.isFinite(cacheVersion)) throw new Error('Offline cache version was not found.');
+          const targetCache = Math.max(16, cacheVersion);
           for (const file of ['web/sw.js', 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
             let source = fs.readFileSync(file, 'utf8');
-            if (source.includes('rusthaul-shell-v15')) continue;
-            if (!source.includes('rusthaul-shell-v14')) throw new Error('Expected cache v14 in ' + file);
-            fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v14', 'rusthaul-shell-v15'));
+            source = source.replaceAll('rusthaul-shell-v14', 'rusthaul-shell-v' + targetCache)
+              .replaceAll('rusthaul-shell-v16', 'rusthaul-shell-v' + targetCache);
+            fs.writeFileSync(file, source);
           }
           NODE
           npm test
@@ -3456,7 +3464,7 @@ jobs:
           grep -q "export function getDriveControls" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "bindDriveHold('boostBtn', 'throttle')" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "ЦЕЛЬ СЕКТОРА:" "$VERIFIED_ROOT/web/src/main.js"
-          grep -q "rusthaul-shell-v15" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v16" "$VERIFIED_ROOT/web/sw.js"
           grep -q "Цель всего перегона — провести колонну" "$VERIFIED_ROOT/web/index.html"
           grep -q "const escortAnchor = state.sector === 2" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "export function selectVehicleRoleThreat" "$VERIFIED_ROOT/web/src/core/simulation.js"
@@ -3471,7 +3479,7 @@ jobs:
           grep -q "updateExtractionChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "БЕЗОПАСНЫЙ ВЫХОД" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "risk extraction warns" "$VERIFIED_ROOT/tests/extraction-choice.test.mjs"
-          grep -q "rusthaul-shell-v15" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v16" "$VERIFIED_ROOT/web/sw.js"
           grep -q "updateRouteChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "СТАРЫЙ КАРЬЕР" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "quarry route only awards bonus" "$VERIFIED_ROOT/tests/route-choice.test.mjs"
@@ -3482,7 +3490,7 @@ jobs:
           grep -q "drawRoleSpecializationAura(ctx, unit, now)" "$VERIFIED_ROOT/web/src/ui/renderer.js"
           grep -q "vehicleTraits\[unit.type\]" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "convoy cards explain the tactical role" "$VERIFIED_ROOT/tests/convoy-specialization-visuals.test.mjs"
-          grep -q "rusthaul-shell-v15" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v16" "$VERIFIED_ROOT/web/sw.js"
           grep -q "scout intercepts a fast bomber" "$VERIFIED_ROOT/tests/vehicle-roles.test.mjs"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           grep -q "threat.y - escortAnchor.y" "$VERIFIED_ROOT/web/src/core/simulation.js"
