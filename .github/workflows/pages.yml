@@ -3294,12 +3294,12 @@ jobs:
             "const main = readFileSync(new URL('../web/src/main.js', import.meta.url), 'utf8');",
             "const css = readFileSync(new URL('../web/src/ui.css', import.meta.url), 'utf8');",
             "test('combat renderer visibly marks command, support and guard specializations', () => {",
-            "  assert.match(renderer, /drawRoleSpecializationAura\\\\(ctx, unit, now\\\\)/);",
+            "  assert.match(renderer, /drawRoleSpecializationAura\\(ctx, unit, now\\)/);",
             "  assert.match(renderer, /КОМАНДА/); assert.match(renderer, /ПОДДЕРЖКА/); assert.match(renderer, /ЗАЩИТА/);",
             "});",
             "test('convoy cards explain the tactical role of each vehicle', () => {",
             "  for (const trait of ['ПЕРЕХВАТ', 'КОМАНДА', 'ПОДДЕРЖКА', 'ЗАЩИТА']) assert.ok(main.includes(trait));",
-            "  assert.match(main, /vehicleTraits\\\\[unit.type\\\\]/); assert.match(css, /\\\\.unit-trait/);",
+            "  assert.match(main, /vehicleTraits\\[unit.type\\]/); assert.match(css, /\\.unit-trait/);",
             "});"
           ].join(String.fromCharCode(10)) + String.fromCharCode(10));
           if (!already) {
