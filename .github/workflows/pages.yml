@@ -3369,7 +3369,7 @@ jobs:
           let main = fs.readFileSync(mainPath, 'utf8');
           let html = fs.readFileSync(htmlPath, 'utf8');
           const already = sim.includes("formation: 'wedge'") && sim.includes("escortFormationTarget(escortAnchor, followerSlot, state.formation)")
-            && main.includes("bindFormationBtn") && html.includes('id="formationBtn"');
+            && main.includes("$('formationBtn').addEventListener('click'") && html.includes('id="formationBtn"');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
           fs.writeFileSync('tests/convoy-formations.test.mjs', [
             "import test from 'node:test';",
@@ -3471,7 +3471,7 @@ jobs:
           grep -q "updateExtractionChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "БЕЗОПАСНЫЙ ВЫХОД" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "risk extraction warns" "$VERIFIED_ROOT/tests/extraction-choice.test.mjs"
-          grep -q "rusthaul-shell-v14" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v15" "$VERIFIED_ROOT/web/sw.js"
           grep -q "updateRouteChallenge(dt)" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "СТАРЫЙ КАРЬЕР" "$VERIFIED_ROOT/web/src/core/simulation.js"
           grep -q "quarry route only awards bonus" "$VERIFIED_ROOT/tests/route-choice.test.mjs"
@@ -3482,7 +3482,7 @@ jobs:
           grep -q "drawRoleSpecializationAura(ctx, unit, now)" "$VERIFIED_ROOT/web/src/ui/renderer.js"
           grep -q "vehicleTraits\[unit.type\]" "$VERIFIED_ROOT/web/src/main.js"
           grep -q "convoy cards explain the tactical role" "$VERIFIED_ROOT/tests/convoy-specialization-visuals.test.mjs"
-          grep -q "rusthaul-shell-v14" "$VERIFIED_ROOT/web/sw.js"
+          grep -q "rusthaul-shell-v15" "$VERIFIED_ROOT/web/sw.js"
           grep -q "scout intercepts a fast bomber" "$VERIFIED_ROOT/tests/vehicle-roles.test.mjs"
           grep -q "escort doctrine protects the fuel truck" "$VERIFIED_ROOT/tests/driving-controls.test.mjs"
           grep -q "threat.y - escortAnchor.y" "$VERIFIED_ROOT/web/src/core/simulation.js"
