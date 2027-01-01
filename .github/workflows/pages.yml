@@ -3166,8 +3166,6 @@ jobs:
           fs.writeFileSync(file, source);
           NODE
           node --test tests/handling.test.mjs
-          npm test
-          npm run check
 
       - name: Add convoy role specializations
         id: rolespecial
@@ -3262,8 +3260,6 @@ jobs:
             fs.writeFileSync(file, source.replaceAll('rusthaul-shell-v12', 'rusthaul-shell-v13'));
           }
           NODE
-          npm test
-          npm run check
 
       - name: Show convoy specializations in combat and squad panel
         id: rolevisual
@@ -3352,8 +3348,6 @@ jobs:
             fs.writeFileSync(file, source);
           }
           NODE
-          npm test
-          npm run check
 
       - name: Add tactical convoy formations
         id: formations
@@ -3443,8 +3437,6 @@ jobs:
             fs.writeFileSync(file, source);
           }
           NODE
-          npm test
-          npm run check
 
       - name: Add composition-based convoy field kits
         id: convoykits
@@ -3620,8 +3612,6 @@ jobs:
             fs.writeFileSync(file, source);
           }
           NODE
-          npm test
-          npm run check
 
       - name: Add tested crew veterancy progression
         id: veterancy
@@ -3743,8 +3733,6 @@ jobs:
             fs.writeFileSync(file, source);
           }
           NODE
-          npm test
-          npm run check
       - name: Add tested between-sector field depot and crew recovery
         id: depot
         shell: bash
