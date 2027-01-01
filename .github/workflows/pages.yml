@@ -3938,7 +3938,7 @@ jobs:
           const write = (p, s) => fs.writeFileSync(p, s);
           const simPath = 'web/src/core/simulation.js';
           let sim = read(simPath);
-          const already = sim.includes('persistent crew identity: crewId') && read('tests/crew-campaign.test.mjs').includes('crew identity survives vehicle recovery');
+          const already = sim.includes('persistent crew identity: crewId') && fs.existsSync('tests/crew-campaign.test.mjs') && read('tests/crew-campaign.test.mjs').includes('crew identity survives vehicle recovery');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
           if (!already) {
             write('tests/crew-campaign.test.mjs', [
