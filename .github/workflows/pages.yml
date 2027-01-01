@@ -3639,7 +3639,7 @@ jobs:
           const testPath = 'tests/crew-veterancy.test.mjs';
           let sim = fs.readFileSync(simPath, 'utf8');
           const already = sim.includes('crew veterancy progression: each direct kill');
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + '\\n');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
           if (!already) {
             fs.mkdirSync('tests', { recursive: true });
             fs.writeFileSync(testPath, `import test from 'node:test';
@@ -3694,19 +3694,19 @@ jobs:
             try { cp.execFileSync(process.execPath, ['--test', testPath], { stdio: 'pipe' }); }
             catch { red = true; console.log('Expected RED reproduction confirmed for crew veterancy.'); }
             if (!red) throw new Error('Crew veterancy tests unexpectedly passed before implementation.');
-            const unitAnchor = 'damage: stats.damage,\\n    cooldown: stats.cooldown';
-            if (!sim.includes(unitAnchor)) throw new Error('Unit base-stat anchor missing.');
-            sim = sim.replace(unitAnchor, 'damage: stats.damage * (1 + Math.min(3, Math.floor(veteran / 3)) * 0.05),\\n    cooldown: stats.cooldown * (1 - Math.min(3, Math.floor(veteran / 3)) * 0.04)');
+            const nl = String.fromCharCode(10);
+            const unitAnchor = 'damage: stats.damage,' + nl + '    cooldown: stats.cooldown';
+            sim = sim.replace(unitAnchor, 'damage: stats.damage * (1 + Math.min(3, Math.floor(veteran / 3)) * 0.05),' + nl + '    cooldown: stats.cooldown * (1 - Math.min(3, Math.floor(veteran / 3)) * 0.04)');
             const rankAnchor = 'kills: veteran, veterans: veteran, r:';
             if (!sim.includes(rankAnchor)) throw new Error('Unit veterancy field anchor missing.');
             sim = sim.replace(rankAnchor, 'kills: veteran, veterans: Math.min(3, Math.floor(veteran / 3)), veteranRank: Math.min(3, Math.floor(veteran / 3)), r:');
-            const sectorAnchor = 'unit.damage = stats.damage;\\n        unit.cooldown = stats.cooldown;';
+            const sectorAnchor = 'unit.damage = stats.damage;' + nl + '        unit.cooldown = stats.cooldown;';
             if (!sim.includes(sectorAnchor)) throw new Error('Sector stat reset anchor missing.');
-            sim = sim.replace(sectorAnchor, 'unit.damage = stats.damage * (1 + (unit.veteranRank ?? 0) * 0.05);\\n        unit.cooldown = stats.cooldown * (1 - (unit.veteranRank ?? 0) * 0.04);');
-            const hitAnchor = 'enemy.hp -= shot.damage;\\n          enemy.flash = 0.13;';
+            sim = sim.replace(sectorAnchor, 'unit.damage = stats.damage * (1 + (unit.veteranRank ?? 0) * 0.05);' + nl + '        unit.cooldown = stats.cooldown * (1 - (unit.veteranRank ?? 0) * 0.04);');
+            const hitAnchor = 'enemy.hp -= shot.damage;' + nl + '          enemy.flash = 0.13;';
             if (!sim.includes(hitAnchor)) throw new Error('Friendly projectile hit anchor missing.');
-            sim = sim.replace(hitAnchor, 'enemy.hp -= shot.damage;\\n          enemy.lastHitBy = shot.ownerId ?? null;\\n          enemy.flash = 0.13;');
-            const killAnchor = '  killEnemy(enemy, award = true) {\\n    enemy.deathTimer = 0;\\n    const state = this.state;\\n    if (award) {';
+            sim = sim.replace(hitAnchor, 'enemy.hp -= shot.damage;' + nl + '          enemy.lastHitBy = shot.ownerId ?? null;' + nl + '          enemy.flash = 0.13;');
+            const killAnchor = '  killEnemy(enemy, award = true) {' + nl + '    enemy.deathTimer = 0;' + nl + '    const state = this.state;' + nl + '    if (award) {';
             if (!sim.includes(killAnchor)) throw new Error('Enemy kill method anchor missing.');
             sim = sim.replace(killAnchor, `  killEnemy(enemy, award = true) {
             enemy.deathTimer = 0;
