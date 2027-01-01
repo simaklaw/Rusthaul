@@ -3746,6 +3746,182 @@ jobs:
           NODE
           npm test
           npm run check
+      - name: Add tested between-sector field depot and crew recovery
+        id: depot
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const simPath = 'web/src/core/simulation.js';
+          let sim = fs.readFileSync(simPath, 'utf8');
+          const marker = 'between-sector field depot: recover veteran crews';
+          const already = sim.includes(marker);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
+          if (!already) {
+            const oldQueue = "this.state.rescueQueue.push({ type: unit.type, veterans: unit.veterans + unit.kills, maxHp: unit.maxHp, id: unit.id });";
+            const newQueue = "this.state.rescueQueue.push({ type: unit.type, kills: unit.kills ?? 0, veteranRank: unit.veteranRank ?? 0, maxHp: unit.maxHp, id: unit.id });";
+            if (!sim.includes(oldQueue)) throw new Error('Rescue queue persistence anchor missing.');
+            sim = sim.replace(oldQueue, newQueue);
+            const methodAnchor = '  chooseRadio(choice) {';
+            const methods = `  // between-sector field depot: recover veteran crews
+          createDepotRadio() {
+            const state = this.state;
+            const choices = [];
+            const repair = aliveUnits(state).reduce((sum, unit) => sum + repairCost(unit.hp, unit.maxHp, VEHICLES[unit.type].cost || 160), 0);
+            if (repair > 0) choices.push({ id: 'depot-repair', label: 'ПОЛЕВОЙ РЕМОНТ', detail: `Восстановить все машины · −${repair} лома`, cost: repair });
+            if (aliveUnits(state).length < MAX_UNITS) {
+              for (const wreck of state.rescueQueue) {
+                const cost = Math.max(24, Math.round((VEHICLES[wreck.type]?.cost ?? 120) * 0.42));
+                choices.push({ id: `recover:${wreck.id}`, label: `ВОЗВРАТИТЬ ${VEHICLES[wreck.type]?.name?.toUpperCase() ?? wreck.type.toUpperCase()}`, detail: `Спасённый экипаж · ветеранский ранг ${wreck.veteranRank ?? 0} · −${cost} лома`, cost });
+              }
+              for (const type of ['buggy', 'pickup', 'haul']) {
+                const base = VEHICLES[type];
+                if (this.meta.unlocked.includes(type)) choices.push({ id: `hire:${type}`, label: `НАНЯТЬ ЭКИПАЖ · ${base.name.toUpperCase()}`, detail: `Новая машина без ветеранского опыта · −${base.cost} лома`, cost: base.cost });
+              }
+            }
+            choices.push({ id: 'depot-continue', label: 'ПОКИНУТЬ ДЕПО', detail: 'Перейти к выбору маршрута без обслуживания.', cost: 0 });
+            return { kind: 'depot', title: 'ПОЛЕВОЕ ДЕПО · МЕЖСЕКТОРНОЕ ОБСЛУЖИВАНИЕ', text: 'Ремонтируй колонну или верни подбитую машину. Спасённый экипаж сохраняет личные уничтожения и ветеранский опыт.', choices };
+          }
+
+          recoverVehicle(id) {
+            const state = this.state;
+            if (!state || !(state.phase === 'intermission' || (state.phase === 'playing' && state.radio?.kind === 'depot')) || aliveUnits(state).length >= MAX_UNITS) return false;
+            const index = state.rescueQueue.findIndex(item => item.id === id);
+            if (index < 0) return false;
+            const wreck = state.rescueQueue[index];
+            const base = VEHICLES[wreck.type];
+            if (!base) return false;
+            const cost = Math.max(24, Math.round(base.cost * 0.42));
+            if (state.scrap < cost) return false;
+            state.scrap -= cost;
+            state.rescueQueue.splice(index, 1);
+            const lead = this.activeUnit();
+            const unit = this.makeVehicle(wreck.type, (lead?.x ?? 395) - 65, (lead?.y ?? WORLD.roadY) + this.random(-80, 80), wreck.kills ?? 0, 0.72);
+            unit.kills = wreck.kills ?? 0;
+            unit.veteranRank = wreck.veteranRank ?? Math.min(3, Math.floor(unit.kills / 3));
+            unit.veterans = unit.veteranRank;
+            state.units = aliveUnits(state);
+            state.units.push(unit);
+            this.say(`${unit.name.toUpperCase()} ВОЗВРАЩЁН В СТРОЙ · ЭКИПАЖ СОХРАНИЛ ${unit.kills} ПОБЕД.`, 'good');
+            return true;
+          }
+
+          `;
+            if (!sim.includes(methodAnchor)) throw new Error('Radio method anchor missing.');
+            sim = sim.replace(methodAnchor, methods + methodAnchor);
+            const radioAnchor = "    if (state.radio.kind === 'route') {";
+            const depotBranch = `    if (state.radio.kind === 'depot') {
+              if (choice === 'depot-repair') {
+                if (!this.repairAll()) return false;
+              } else if (choice.startsWith('recover:')) {
+                if (!this.recoverVehicle(Number(choice.slice('recover:'.length)))) return false;
+              } else if (choice.startsWith('hire:')) {
+                if (!this.hire(choice.slice('hire:'.length))) return false;
+              } else if (choice !== 'depot-continue') return false;
+              state.radio = {
+                kind: 'route', title: 'РАЗВИЛКА · ВЫБЕРИ МАРШРУТ',
+                text: 'Колонна готова продолжить путь. Трасса снабжения безопаснее, старый карьер опасен, но там осталась ценная добыча.',
+                choices: [
+                  { id: 'supply', label: 'ТРАССА СНАБЖЕНИЯ', detail: '+26 топлива и полевой ремонт конвоя на 8%', cost: 0 },
+                  { id: 'quarry', label: 'СТАРЫЙ КАРЬЕР', detail: 'Засада из трёх врагов. +90 лома, если уничтожить всех', cost: 0 },
+                ],
+              };
+              return true;
+            }
+          `;
+            if (!sim.includes(radioAnchor)) throw new Error('Route radio anchor missing.');
+            sim = sim.replace(radioAnchor, depotBranch + radioAnchor);
+            const moduleStart = sim.indexOf('  chooseModule(moduleId) {');
+            const routeStart = sim.indexOf("    state.radio = {\n      kind: 'route',", moduleStart);
+            const sayStart = sim.indexOf('    this.say(`МОДУЛЬ УСТАНОВЛЕН:', routeStart);
+            if (moduleStart < 0 || routeStart < 0 || sayStart < 0) throw new Error('Module-to-route transition anchors missing.');
+            sim = sim.slice(0, routeStart) + '    state.radio = this.createDepotRadio();\n' + sim.slice(sayStart);
+            sim = sim.replace("if (!state || (state.phase === 'playing' && !this.canOpenShop())) return false;", "if (!state || (state.phase === 'playing' && state.radio?.kind !== 'depot' && !this.canOpenShop())) return false;");
+            sim = sim.replace("if (state.phase === 'playing' && !this.canOpenShop()) return false;", "if (state.phase === 'playing' && state.radio?.kind !== 'depot' && !this.canOpenShop()) return false;");
+            fs.writeFileSync(simPath, sim);
+          }
+          const testPath = 'tests/depot-management.test.mjs';
+          if (!fs.existsSync(testPath)) fs.writeFileSync(testPath, `import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import { GameSimulation } from '../web/src/core/simulation.js';
+
+          test('between-sector depot offers repair and recovery choices for disabled veteran crews', () => {
+            const game = new GameSimulation({ seed: 9411 }); game.startRun();
+            const unit = game.activeUnit(); unit.kills = 6; unit.veterans = 2; unit.veteranRank = 2;
+            game.killUnit(unit); game.state.phase = 'intermission';
+            assert.ok(game.createDepotRadio().choices.some(choice => choice.id.startsWith('recover:')));
+          });
+
+          test('recovering a wreck restores its vehicle and exact crew veterancy without duplicating rescue entry', () => {
+            const game = new GameSimulation({ seed: 9412 }); game.startRun();
+            const unit = game.activeUnit(); unit.kills = 6; unit.veterans = 2; unit.veteranRank = 2;
+            game.killUnit(unit); const entry = game.state.rescueQueue[0];
+            game.state.phase = 'playing'; game.state.radio = game.createDepotRadio(); game.state.scrap = 500;
+            assert.equal(game.recoverVehicle(entry.id), true);
+            const restored = game.state.units.find(item => item.type === entry.type && item.hp > 0);
+            assert.ok(restored); assert.equal(restored.kills, 6); assert.equal(restored.veteranRank, 2);
+            assert.equal(restored.damage, game.statsFor(restored.type).damage * 1.1);
+            assert.equal(game.state.rescueQueue.length, 0); assert.equal(game.recoverVehicle(entry.id), false);
+          });
+
+          test('depot repairs surviving vehicles for scrap and refuses unaffordable repairs', () => {
+            const game = new GameSimulation({ seed: 9413 }); game.startRun(); game.state.phase = 'intermission';
+            const unit = game.activeUnit(); unit.hp = unit.maxHp / 2; game.state.scrap = 0;
+            assert.equal(game.repairAll(), false); game.state.scrap = 500;
+            assert.equal(game.repairAll(), true); assert.equal(unit.hp, unit.maxHp);
+          });
+
+          test('depot can recruit an unlocked replacement crew while the depot radio is open', () => {
+            const game = new GameSimulation({ seed: 9414, meta: { unlocked: ['buggy', 'pickup', 'haul'] } });
+            game.startRun(); game.state.phase = 'playing'; game.state.radio = game.createDepotRadio(); game.state.scrap = 500;
+            const before = game.state.units.length;
+            assert.equal(game.chooseRadio('hire:pickup'), true);
+            assert.equal(game.state.units.length, before + 1);
+            assert.equal(game.state.units.at(-1).type, 'pickup');
+            assert.equal(game.state.radio.kind, 'route');
+          });
+          `);
+          const replace = (path, from, to) => {
+            let value = fs.readFileSync(path, 'utf8');
+            if (value.includes(to)) return;
+            if (!value.includes(from)) throw new Error('Expected test transition anchor missing in ' + path);
+            fs.writeFileSync(path, value.replace(from, to));
+          };
+          replace('tests/route-choice.test.mjs',
+            "assert.equal(sim.chooseModule('field-test'), true);",
+            "assert.equal(sim.chooseModule('field-test'), true);\n  assert.equal(sim.state.radio.kind, 'depot');\n  assert.equal(sim.chooseRadio('depot-continue'), true);");
+          replace('tests/convoy-kits.test.mjs',
+            "assert.equal(game.chooseModule(game.state.moduleOptions[0].id), true);\n  assert.equal(game.chooseRadio('supply'), true);",
+            "assert.equal(game.chooseModule(game.state.moduleOptions[0].id), true);\n  assert.equal(game.state.radio.kind, 'depot');\n  assert.equal(game.chooseRadio('depot-continue'), true);\n  assert.equal(game.chooseRadio('supply'), true);");
+          replace('tests/core.test.mjs',
+            "assert.equal(sim.chooseModule(sim.state.moduleOptions[0].id), true);\n  assert.equal(sim.chooseRadio('supply'), true);",
+            "assert.equal(sim.chooseModule(sim.state.moduleOptions[0].id), true);\n  assert.equal(sim.chooseRadio('depot-continue'), true);\n  assert.equal(sim.chooseRadio('supply'), true);");
+          replace('tests/core.test.mjs',
+            "assert.equal(sim.chooseModule(sim.state.moduleOptions[0].id), true);\n      assert.equal(sim.state.radio?.kind, 'route');",
+            "assert.equal(sim.chooseModule(sim.state.moduleOptions[0].id), true);\n      assert.equal(sim.state.radio?.kind, 'depot');\n      assert.equal(sim.chooseRadio('depot-continue'), true);\n      assert.equal(sim.state.radio?.kind, 'route');");
+          replace('tests/core.test.mjs',
+            "assert.equal(sim.chooseModule(id), true);\n    assert.equal(sim.chooseRadio('supply'), true);",
+            "assert.equal(sim.chooseModule(id), true);\n    assert.equal(sim.chooseRadio('depot-continue'), true);\n    assert.equal(sim.chooseRadio('supply'), true);");
+          const swPath = 'web/sw.js';
+          const sw = fs.readFileSync(swPath, 'utf8');
+          const version = Number(sw.match(/rusthaul-shell-v([0-9]+)/)?.[1]);
+          if (!Number.isFinite(version)) throw new Error('Offline cache version missing.');
+          const token = 'rusthaul-shell-v' + version;
+          const next = 'rusthaul-shell-v' + Math.max(19, version + 1);
+          for (const path of [swPath, 'tests/driving-controls.test.mjs', 'tests/mobile-controls.test.mjs']) {
+            const value = fs.readFileSync(path, 'utf8');
+            fs.writeFileSync(path, value.replaceAll(token, next));
+          }
+          NODE
+          node --test tests/depot-management.test.mjs
+          npm test
+          npm run check
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -3823,7 +3999,7 @@ jobs:
           echo "Verified source ZIP contains tested driving, mission, convoy formation, veterancy, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true' || steps.convoykits.outputs.already_patched != 'true' || steps.veterancy.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true' || steps.convoykits.outputs.already_patched != 'true' || steps.veterancy.outputs.already_patched != 'true' || steps.depot.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
