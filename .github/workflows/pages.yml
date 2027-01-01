@@ -3092,8 +3092,7 @@ jobs:
           NODE
           grep -q "rusthaul-shell-v12" web/sw.js
           node --test tests/route-choice.test.mjs
-          npm test
-          npm run check
+          # The full suite runs after the dependent field-depot patch below.
       - name: Improve speed-sensitive vehicle handling
         id: handling
         shell: bash
@@ -3940,7 +3939,7 @@ jobs:
           let sim = read(simPath);
           // persistent crew identity: crewId and campaign meta roster
           if (!sim.includes('persistent crew identity: crewId')) sim = sim.replace('function copyMeta(meta = {}) {', '// persistent crew identity: crewId and campaign meta roster\nfunction copyMeta(meta = {}) {');
-          const already = sim.includes('persistent crew identity: crewId') && fs.existsSync('tests/crew-campaign.test.mjs') && read('tests/crew-campaign.test.mjs').includes('crew identity survives vehicle recovery');
+          const already = sim.includes('persistent crew identity: crewId') && fs.existsSync('tests/crew-campaign.test.mjs') && read('tests/crew-campaign.test.mjs').includes('crew identity and exact record survive recovery from the field depot');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
           if (!already) {
             write('tests/crew-campaign.test.mjs', [
