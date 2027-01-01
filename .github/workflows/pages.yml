@@ -3773,15 +3773,15 @@ jobs:
             const state = this.state;
             const choices = [];
             const repair = aliveUnits(state).reduce((sum, unit) => sum + repairCost(unit.hp, unit.maxHp, VEHICLES[unit.type].cost || 160), 0);
-            if (repair > 0) choices.push({ id: 'depot-repair', label: 'ПОЛЕВОЙ РЕМОНТ', detail: `Восстановить все машины · −${repair} лома`, cost: repair });
+            if (repair > 0) choices.push({ id: 'depot-repair', label: 'ПОЛЕВОЙ РЕМОНТ', detail: 'Восстановить все машины · −' + repair + ' лома', cost: repair });
             if (aliveUnits(state).length < MAX_UNITS) {
               for (const wreck of state.rescueQueue) {
                 const cost = Math.max(24, Math.round((VEHICLES[wreck.type]?.cost ?? 120) * 0.42));
-                choices.push({ id: `recover:${wreck.id}`, label: `ВОЗВРАТИТЬ ${VEHICLES[wreck.type]?.name?.toUpperCase() ?? wreck.type.toUpperCase()}`, detail: `Спасённый экипаж · ветеранский ранг ${wreck.veteranRank ?? 0} · −${cost} лома`, cost });
+                choices.push({ id: 'recover:' + wreck.id, label: 'ВОЗВРАТИТЬ ' + (VEHICLES[wreck.type]?.name?.toUpperCase() ?? wreck.type.toUpperCase()), detail: 'Спасённый экипаж · ветеранский ранг ' + (wreck.veteranRank ?? 0) + ' · −' + cost + ' лома', cost });
               }
               for (const type of ['buggy', 'pickup', 'haul']) {
                 const base = VEHICLES[type];
-                if (this.meta.unlocked.includes(type)) choices.push({ id: `hire:${type}`, label: `НАНЯТЬ ЭКИПАЖ · ${base.name.toUpperCase()}`, detail: `Новая машина без ветеранского опыта · −${base.cost} лома`, cost: base.cost });
+                if (this.meta.unlocked.includes(type)) choices.push({ id: 'hire:' + type, label: 'НАНЯТЬ ЭКИПАЖ · ' + base.name.toUpperCase(), detail: 'Новая машина без ветеранского опыта · −' + base.cost + ' лома', cost: base.cost });
               }
             }
             choices.push({ id: 'depot-continue', label: 'ПОКИНУТЬ ДЕПО', detail: 'Перейти к выбору маршрута без обслуживания.', cost: 0 });
@@ -3807,7 +3807,7 @@ jobs:
             unit.veterans = unit.veteranRank;
             state.units = aliveUnits(state);
             state.units.push(unit);
-            this.say(`${unit.name.toUpperCase()} ВОЗВРАЩЁН В СТРОЙ · ЭКИПАЖ СОХРАНИЛ ${unit.kills} ПОБЕД.`, 'good');
+            this.say(unit.name.toUpperCase() + ' ВОЗВРАЩЁН В СТРОЙ · ЭКИПАЖ СОХРАНИЛ ' + unit.kills + ' ПОБЕД.', 'good');
             return true;
           }
 
