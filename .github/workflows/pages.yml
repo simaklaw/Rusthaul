@@ -3922,6 +3922,115 @@ jobs:
           npm test
           npm run check
 
+
+      - name: Add persistent crew identities and campaign roster
+        id: crewroster
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.extract.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const read = p => fs.readFileSync(p, 'utf8');
+          const write = (p, s) => fs.writeFileSync(p, s);
+          const simPath = 'web/src/core/simulation.js';
+          let sim = read(simPath);
+          const already = sim.includes('persistent crew identity: crewId') && read('tests/crew-campaign.test.mjs').includes('crew identity survives vehicle recovery');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'already_patched=' + String(already) + String.fromCharCode(10));
+          if (!already) {
+            write('tests/crew-campaign.test.mjs', [
+              "import test from 'node:test';",
+              "import assert from 'node:assert/strict';",
+              "import { GameSimulation } from '../web/src/core/simulation.js';",
+              '',
+              "test('legacy meta migrates to an empty crew roster without losing progression', () => {",
+              "  const game = new GameSimulation({ meta: { stars: 17, wins: 3, unlocked: ['haul'] } });",
+              "  assert.equal(game.meta.stars, 17); assert.equal(game.meta.wins, 3);",
+              "  assert.ok(game.meta.unlocked.includes('haul'));",
+              "  assert.deepEqual(game.meta.crewRoster, {});",
+              "  assert.equal(game.meta.nextCrewId, 1);",
+              '});',
+              '',
+              "test('each vehicle receives a stable crew identity recorded in campaign meta', () => {",
+              "  const game = new GameSimulation({ seed: 9721 }); game.startRun();",
+              "  const unit = game.activeUnit();",
+              "  assert.ok(unit.crewId);",
+              "  assert.equal(game.meta.crewRoster[unit.crewId].type, unit.type);",
+              "  assert.equal(game.meta.crewRoster[unit.crewId].kills, 0);",
+              '});',
+              '',
+              "test('crew identity and exact record survive recovery from the field depot', () => {",
+              "  const game = new GameSimulation({ seed: 9722 }); game.startRun();",
+              "  const unit = game.activeUnit(); unit.kills = 6; unit.veteranRank = 2; unit.veterans = 2;",
+              "  const crewId = unit.crewId; game.killUnit(unit);",
+              "  const wreck = game.state.rescueQueue[0];",
+              "  assert.equal(wreck.crewId, crewId);",
+              "  game.state.phase = 'playing'; game.state.radio = game.createDepotRadio(); game.state.scrap = 500;",
+              "  assert.equal(game.recoverVehicle(wreck.id), true);",
+              "  const restored = game.state.units.find(item => item.crewId === crewId);",
+              "  assert.ok(restored); assert.equal(restored.kills, 6);",
+              "  assert.equal(game.meta.crewRoster[crewId].kills, 6);",
+              '});',
+              '',
+              "test('newly hired crews receive a distinct identity and do not inherit another crew record', () => {",
+              "  const game = new GameSimulation({ seed: 9723, meta: { unlocked: ['pickup'] } }); game.startRun();",
+              "  const original = game.activeUnit(); original.kills = 9;",
+              "  game.state.phase = 'playing'; game.state.radio = game.createDepotRadio(); game.state.scrap = 500;",
+              "  assert.equal(game.hire('pickup'), true);",
+              "  const hired = game.state.units.find(item => item.type === 'pickup');",
+              "  assert.notEqual(hired.crewId, original.crewId);",
+              "  assert.equal(game.meta.crewRoster[hired.crewId].kills, 0);",
+              '});'
+            ].join(String.fromCharCode(10)) + String.fromCharCode(10));
+            const test = cp.spawnSync(process.execPath, ['--test', 'tests/crew-campaign.test.mjs'], { encoding: 'utf8' });
+            if (test.status === 0) throw new Error('Crew campaign tests unexpectedly passed before implementation.');
+            console.log('Expected RED reproduction confirmed for persistent crew identity.');
+            if (!sim.includes('crewRoster: Object.fromEntries')) {
+              sim = sim.replace(
+                "    settings: { sound: true, vibration: true, ...(meta.settings ?? {}) },",
+                "    settings: { sound: true, vibration: true, ...(meta.settings ?? {}) },\n    crewRoster: Object.fromEntries(Object.entries(meta.crewRoster ?? {}).filter(([id, crew]) => id && crew && typeof crew === 'object').map(([id, crew]) => [id, { type: String(crew.type ?? 'rig'), kills: Math.max(0, Number(crew.kills) || 0), veteranRank: Math.max(0, Math.min(3, Number(crew.veteranRank) || 0)), skill: typeof crew.skill === 'string' ? crew.skill : null }])),\n    nextCrewId: Math.max(1, Number(meta.nextCrewId) || 1),"
+              );
+            }
+            sim = sim.replace(
+              "    id, type, name: stats.name, x, y, vx: 0, vy: 0, angle: 0,",
+              "    id, type, name: stats.name, x, y, vx: 0, vy: 0, angle: 0,"
+            );
+            const oldMake = "  makeVehicle(type, x, y, veteran = 0, hpRatio = 1) {\n    const stats = this.statsFor(type);\n    const unit = makeUnit(this.id(), type, x, y, stats, veteran, hpRatio);";
+            const newMake = "  makeVehicle(type, x, y, veteran = 0, hpRatio = 1, crewId = null) {\n    const stats = this.statsFor(type);\n    const id = crewId || ('crew-' + this.meta.nextCrewId++);\n    const saved = this.meta.crewRoster[id];\n    const unit = makeUnit(this.id(), type, x, y, stats, saved ? saved.kills : veteran, hpRatio);\n    unit.crewId = id;\n    if (!saved) this.meta.crewRoster[id] = { type, kills: veteran, veteranRank: Math.min(3, Math.floor(veteran / 3)), skill: null };\n    else { unit.kills = saved.kills; unit.veteranRank = saved.veteranRank; unit.veterans = saved.veteranRank; }";
+            if (!sim.includes(newMake)) {
+              if (!sim.includes(oldMake)) throw new Error('makeVehicle anchor missing');
+              sim = sim.replace(oldMake, newMake);
+            }
+            sim = sim.replace(
+              "this.state.rescueQueue.push({ type: unit.type, kills: unit.kills ?? 0, veteranRank: unit.veteranRank ?? 0, maxHp: unit.maxHp, id: unit.id });",
+              "this.state.rescueQueue.push({ type: unit.type, crewId: unit.crewId, kills: unit.kills ?? 0, veteranRank: unit.veteranRank ?? 0, maxHp: unit.maxHp, id: unit.id });\n    if (unit.crewId && this.meta.crewRoster[unit.crewId]) { this.meta.crewRoster[unit.crewId].kills = unit.kills ?? 0; this.meta.crewRoster[unit.crewId].veteranRank = unit.veteranRank ?? 0; }"
+            );
+            sim = sim.replace(
+              "      creditedUnit.veterans = nextRank;\n      const base = this.statsFor(creditedUnit.type);",
+              "      creditedUnit.veterans = nextRank;\n      const base = this.statsFor(creditedUnit.type);"
+            );
+            const rankAnchor = "      creditedUnit.cooldown = base.cooldown * (1 - nextRank * 0.04);";
+            if (!sim.includes(rankAnchor + "\n      if (creditedUnit.crewId")) {
+              sim = sim.replace(rankAnchor, rankAnchor + "\n      if (creditedUnit.crewId && this.meta.crewRoster[creditedUnit.crewId]) { this.meta.crewRoster[creditedUnit.crewId].kills = creditedUnit.kills; this.meta.crewRoster[creditedUnit.crewId].veteranRank = nextRank; }");
+            }
+            const killSync = "  if (award) {\n      state.kills += 1;";
+            if (!sim.includes("if (creditedUnit?.crewId && this.meta.crewRoster[creditedUnit.crewId])")) {
+              sim = sim.replace(killSync, "  if (creditedUnit?.crewId && this.meta.crewRoster[creditedUnit.crewId]) this.meta.crewRoster[creditedUnit.crewId].kills = creditedUnit.kills;\n  if (award) {\n      state.kills += 1;");
+            }
+            sim = sim.replace(
+              "const unit = this.makeVehicle(wreck.type, (lead?.x ?? 395) - 65, (lead?.y ?? WORLD.roadY) + this.random(-80, 80), wreck.kills ?? 0, 0.72);",
+              "const unit = this.makeVehicle(wreck.type, (lead?.x ?? 395) - 65, (lead?.y ?? WORLD.roadY) + this.random(-80, 80), wreck.kills ?? 0, 0.72, wreck.crewId ?? null);"
+            );
+            write(simPath, sim);
+          }
+          node --test tests/crew-campaign.test.mjs
+          npm test
+          npm run check
+          NODE
+
       - name: Refresh patched archive after all gameplay fixes
         shell: bash
         env:
@@ -3999,7 +4108,7 @@ jobs:
           echo "Verified source ZIP contains tested driving, mission, convoy formation, veterancy, and offline-cache changes."
 
       - name: Persist tested project archive
-        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true' || steps.convoykits.outputs.already_patched != 'true' || steps.veterancy.outputs.already_patched != 'true' || steps.depot.outputs.already_patched != 'true')
+        if: github.ref == 'refs/heads/main' && (steps.patch.outputs.already_patched != 'true' || steps.driving.outputs.already_patched != 'true' || steps.escort.outputs.already_patched != 'true' || steps.escortaim.outputs.already_patched != 'true' || steps.steeringfix.outputs.already_patched != 'true' || steps.drivecontrols.outputs.already_patched != 'true' || steps.steerbuttons.outputs.already_patched != 'true' || steps.touchinput.outputs.already_patched != 'true' || steps.drivepedals.outputs.already_patched != 'true' || steps.analogstick.outputs.already_patched != 'true' || steps.convoyai.outputs.already_patched != 'true' || steps.vehicleroles.outputs.already_patched != 'true' || steps.wavepatterns.outputs.already_patched != 'true' || steps.ambush.outputs.already_patched != 'true' || steps.miniboss.outputs.already_patched != 'true' || steps.cachev10.outputs.already_patched != 'true' || steps.extraction.outputs.already_patched != 'true' || steps.routechoice.outputs.already_patched != 'true' || steps.rolespecial.outputs.already_patched != 'true' || steps.rolevisual.outputs.already_patched != 'true' || steps.formations.outputs.already_patched != 'true' || steps.convoykits.outputs.already_patched != 'true' || steps.veterancy.outputs.already_patched != 'true' || steps.depot.outputs.already_patched != 'true' || steps.crewroster.outputs.already_patched != 'true')
         uses: actions/github-script@v7
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/rusthaul-convoy-patched.zip
