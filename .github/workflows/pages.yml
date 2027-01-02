@@ -3829,6 +3829,16 @@ jobs:
             if (moduleStart < 0 || routeStart < 0 || sayStart < 0) throw new Error('Module-to-route transition anchors missing.');
             sim = sim.slice(0, routeStart) + '    state.radio = this.createDepotRadio();\n' + sim.slice(sayStart);
             const depotBeforeModuleNotice = "    this.say(`МОДУЛЬ УСТАНОВЛЕН:";
+            // Enforce depot as the final radio state after all module side effects.
+            const moduleEnd = sim.indexOf('\n  chooseRadio(choice) {', moduleStart);
+            if (moduleEnd < 0) throw new Error('chooseModule end boundary missing.');
+            let moduleBody = sim.slice(moduleStart, moduleEnd);
+            const returnAt = moduleBody.lastIndexOf('    return true;');
+            if (returnAt < 0) throw new Error('chooseModule success return anchor missing.');
+            if (!moduleBody.slice(Math.max(0, returnAt - 100), returnAt).includes('state.radio = this.createDepotRadio();')) {
+              moduleBody = moduleBody.slice(0, returnAt) + '    state.radio = this.createDepotRadio();\n' + moduleBody.slice(returnAt);
+              sim = sim.slice(0, moduleStart) + moduleBody + sim.slice(moduleEnd);
+            }
             if (!sim.includes("state.radio = this.createDepotRadio();\n    this.say(`МОДУЛЬ УСТАНОВЛЕН:")) {
               if (!sim.includes(depotBeforeModuleNotice)) throw new Error('Module confirmation anchor missing.');
               sim = sim.replace(depotBeforeModuleNotice, "    state.radio = this.createDepotRadio();\n" + depotBeforeModuleNotice);
