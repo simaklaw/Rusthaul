@@ -3828,6 +3828,11 @@ jobs:
             const sayStart = sim.indexOf('    this.say(`МОДУЛЬ УСТАНОВЛЕН:', routeStart);
             if (moduleStart < 0 || routeStart < 0 || sayStart < 0) throw new Error('Module-to-route transition anchors missing.');
             sim = sim.slice(0, routeStart) + '    state.radio = this.createDepotRadio();\n' + sim.slice(sayStart);
+            const depotBeforeModuleNotice = "    this.say(`МОДУЛЬ УСТАНОВЛЕН:";
+            if (!sim.includes("state.radio = this.createDepotRadio();\n    this.say(`МОДУЛЬ УСТАНОВЛЕН:")) {
+              if (!sim.includes(depotBeforeModuleNotice)) throw new Error('Module confirmation anchor missing.');
+              sim = sim.replace(depotBeforeModuleNotice, "    state.radio = this.createDepotRadio();\n" + depotBeforeModuleNotice);
+            }
             sim = sim.replace("if (!state || (state.phase === 'playing' && !this.canOpenShop())) return false;", "if (!state || (state.phase === 'playing' && state.radio?.kind !== 'depot' && !this.canOpenShop())) return false;");
             sim = sim.replace("if (state.phase === 'playing' && !this.canOpenShop()) return false;", "if (state.phase === 'playing' && state.radio?.kind !== 'depot' && !this.canOpenShop()) return false;");
             fs.writeFileSync(simPath, sim);
